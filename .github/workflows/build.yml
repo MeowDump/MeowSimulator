@@ -262,7 +262,7 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
         run: |
           rustup component add clippy
-          ./rust/build.sh clippy
+          bash rust/build.sh clippy
 
       - name: Build stable release
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_type == 'stable' }}
@@ -270,13 +270,13 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
           VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
           VERSION_CODE: ${{ steps.release_meta.outputs.version_code }}
-        run: ./gradlew -PreleaseVersionName="$VERSION_NAME" -PreleaseVersionCode="$VERSION_CODE" zipRelease zipDebug
+        run: bash gradlew -PreleaseVersionName="$VERSION_NAME" -PreleaseVersionCode="$VERSION_CODE" zipRelease zipDebug
 
       - name: Build development/canary
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.release_type == 'stable') }}
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
-        run: ./gradlew zipRelease zipDebug
+        run: bash gradlew zipRelease zipDebug
 
       - name: Stage the module artifacts
         id: artifacts
