@@ -110,7 +110,10 @@ object Redact {
     /** Record the identifiers this device actually has, so [text] can find them anywhere. */
     fun learn(values: Collection<String>) {
         // Longest first, so a value that contains another is replaced whole.
-        known = values.filter { it.length >= 6 }.distinct().sortedByDescending { it.length }
+        known =
+            (known + values.filter { it.length >= 6 && !it.equals("unknown", ignoreCase = true) })
+                .distinct()
+                .sortedByDescending { it.length }
     }
 
     private val BARE_IMEI = Regex("(?<![0-9A-Za-z])[0-9]{15}(?![0-9A-Za-z])")

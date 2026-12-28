@@ -32,6 +32,9 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Test the WebUI
+        run: node --test module/webroot/tests/*.test.mjs
+
       - name: Detect module name
         id: project
         run: |
@@ -49,7 +52,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_type == 'stable' }}
         run: |
           if [ "$GITHUB_REF" != "refs/heads/meow" ]; then
-            echo "::error::Stable releases must be dispatched from the dev branch because OTA metadata is served from dev."
+            echo "::error::Stable releases must be dispatched from the meow branch because OTA metadata is served from meow."
             exit 1
           fi
 
@@ -184,7 +187,7 @@ jobs:
               update["version"] = release_version
               update["versionCode"] = release_code
               update["changelog"] = (
-                  f"https://raw.githubusercontent.com/{repo}/dev/module/changelog.md"
+                  f"https://raw.githubusercontent.com/{repo}/meow/module/changelog.md"
               )
           
           # Keep OTA metadata and the stable asset filename in lockstep, including on resume.
@@ -393,7 +396,7 @@ jobs:
 
           | Build | Use it when |
           | :-- | :-- |
-          | \`…-Debug.zip\` | Chasing a bug — far more logging. |
+          | \`…-Debug.zip\` | Chasing a bug, far more logging. |
           | \`…-Release.zip\` | You want the newest development code. |
           EOF
           )

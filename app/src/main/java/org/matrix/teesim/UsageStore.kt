@@ -1,6 +1,5 @@
 package org.matrix.teesim
 
-import java.io.File
 import org.json.JSONObject
 
 /**
@@ -188,16 +187,7 @@ object UsageStore {
             val cur = JSONObject()
             for ((uid, c) in cursors) cur.put(uid.toString(), c)
             val root = JSONObject().put("version", 1).put("apps", apps).put("cursors", cur)
-            val f = Const.usageFile
-            f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, "${f.name}.tmp")
-            tmp.writeText(root.toString())
-            if (!tmp.renameTo(f)) {
-                // rename can fail across some overlays; fall back to a direct overwrite so we still
-                // persist.
-                f.writeText(root.toString())
-                tmp.delete()
-            }
+            Const.usageFile.replaceText(root.toString())
             dirty = false
             lastWriteMs = System.currentTimeMillis()
         } catch (e: Exception) {

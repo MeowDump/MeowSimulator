@@ -1,5 +1,5 @@
 const BASE = {
-  'Profiles':'Profiles','Keyboxes':'Keyboxes','Keys':'Keys','System':'System','Import':'Import','Rename':'Rename','Delete':'Delete','Cancel':'Cancel','Done':'Done','Save':'Save','Close':'Close','Back to keyboxes':'Back to keyboxes','Keybox':'Keybox','Import keybox':'Import keybox','Keybox file':'Keybox file','Save as':'Save as','Filename':'Filename','Language':'Language','English':'English','No keyboxes yet. Import an *.xml keybox to sign attestations with.':'No keyboxes yet. Import an XML keybox to use for attestation.','The file is copied into /data/adb/teesim; the name field becomes its filename.':'The selected XML file will be copied to the MeowSimulator keybox directory.','No <Key> blocks found in this keybox.':'This file does not contain any key entries.','This key carries no certificates.':'No certificate chain is attached to this key.','Could not inspect this keybox.':'The keybox could not be inspected.','Could not read that file.':'The selected file could not be read.','Keybox file':'Keybox file','DeviceID:':'Device ID','Google\'s revocation list could not be fetched — revocation below is unchecked.':'Google’s revocation list could not be reached. Revocation status is therefore unknown.','chain links up':'Certificate chain is linked','chain does not link up':'Certificate chain is broken','single certificate':'Single certificate','certificate':'certificate','certificates':'certificates','Import failed: ':'Import failed: ','Imported ':'Imported ','Rename failed: ':'Rename failed: ','Renamed to ':'Renamed to ','Delete failed: ':'Delete failed: ','Deleted ':'Deleted ','Inspect failed: ':'Inspection failed: ','Refresh failed: ':'Refresh failed: ','Overwrite existing keybox ':'Replace the existing keybox ','?':'?','This cannot be undone.':'This action cannot be undone.','Keyboxes':'Keyboxes','Remote Key Provision':'Remote Key Provision','No profiles yet. Add one to start attesting for apps.':'No profiles yet. Create a profile to get started.','Add profile':'Add profile','No apps yet.':'No apps yet.','Search apps, packages, users, or uid…':'Search apps, packages, users, or UIDs…','Loading…':'Loading…','Update available':'Update available','Ready to save':'Ready to save','Unsaved changes':'Unsaved changes','Target apps':'Target apps','Stored keys':'Stored keys','Harvest':'Harvest','Attestation':'Attestation','Device identity':'Device identity','Security patch levels':'Security patch levels','Minimum level':'Minimum level','Clear usage':'Clear usage','Clear':'Clear','Restore':'Restore','Unknown':'Unknown','Active':'Active','Inactive':'Inactive','Enabled':'Enabled','Disabled':'Disabled','Checking…':'Checking…','running':'running','unreachable':'unreachable','Display':'Display','Full screen':'Full screen','Hide the Android status and navigation bars while using MeowSimulator.':'Hide the Android status and navigation bars while using MeowSimulator.'
+  'Profiles':'Profiles','Keyboxes':'Keyboxes','Keys':'Keys','System':'System','Import':'Import','Rename':'Rename','Delete':'Delete','Cancel':'Cancel','Done':'Done','Save':'Save','Close':'Close','Back to keyboxes':'Back to keyboxes','Keybox':'Keybox','Import keybox':'Import keybox','Keybox file':'Keybox file','Save as':'Save as','Filename':'Filename','Language':'Language','English':'English','No keyboxes yet. Import an *.xml keybox to sign attestations with.':'No keyboxes yet. Import an XML keybox to use for attestation.','The file is copied into /data/adb/teesim; the name field becomes its filename.':'The selected XML file will be copied to the MeowSimulator keybox directory.','No <Key> blocks found in this keybox.':'This file does not contain any key entries.','This key carries no certificates.':'No certificate chain is attached to this key.','Could not inspect this keybox.':'The keybox could not be inspected.','Could not read that file.':'The selected file could not be read.','Keybox file':'Keybox file','DeviceID:':'Device ID','Google\'s revocation list could not be fetched, so revocation below is unchecked.':'Google’s revocation list could not be reached. Revocation status is therefore unknown.','chain links up':'Certificate chain is linked','chain does not link up':'Certificate chain is broken','single certificate':'Single certificate','certificate':'certificate','certificates':'certificates','Import failed: ':'Import failed: ','Imported ':'Imported ','Rename failed: ':'Rename failed: ','Renamed to ':'Renamed to ','Delete failed: ':'Delete failed: ','Deleted ':'Deleted ','Inspect failed: ':'Inspection failed: ','Refresh failed: ':'Refresh failed: ','Overwrite existing keybox ':'Replace the existing keybox ','?':'?','This cannot be undone.':'This action cannot be undone.','Keyboxes':'Keyboxes','Remote Key Provision':'Remote Key Provision','No profiles yet. Add one to start attesting for apps.':'No profiles yet. Create a profile to get started.','Add profile':'Add profile','No apps yet.':'No apps yet.','Search apps, packages, users, or uid…':'Search apps, packages, users, or UIDs…','Loading…':'Loading…','Update available':'Update available','Ready to save':'Ready to save','Unsaved changes':'Unsaved changes','Target apps':'Target apps','Stored keys':'Stored keys','Harvest':'Harvest','Attestation':'Attestation','Device identity':'Device identity','Security patch levels':'Security patch levels','Minimum level':'Minimum level','Clear usage':'Clear usage','Clear':'Clear','Restore':'Restore','Unknown':'Unknown','Active':'Active','Inactive':'Inactive','Enabled':'Enabled','Disabled':'Disabled','Checking…':'Checking…','running':'running','unreachable':'unreachable','Display':'Display','Full screen':'Full screen','Hide the Android status and navigation bars while using MeowSimulator.':'Hide the Android status and navigation bars while using MeowSimulator.'
 };
 
 const LOCALES = {
@@ -153,7 +153,7 @@ const HOME_COPY = {
     'Export your profiles to a JSON file or restore a saved config. Restoring replaces the current profiles.':'プロファイルを JSON ファイルに書き出すか、保存済みの設定を復元します。復元すると現在のプロファイルは置き換えられます。',
     'Export config':'設定をエクスポート','Restore config':'設定を復元','Config backup exported':'設定のバックアップを保存しました','Configuration restored':'設定を復元しました','Unsupported or invalid config backup':'無効または未対応の設定バックアップです',
     'Switch between light and dark theme':'ライトテーマとダークテーマを切り替える','Dark theme':'ダークテーマ','Dark':'ダーク','Light':'ライト',
-    'Daemon health':'デーモンの状態','Checking':'確認中','Healthy':'Sehat','Needs attention':'要確認','Unavailable':'利用不可','Daemon':'デーモン','Running':'実行中','Stopped':'停止','Interceptor':'インターセプター','Not attached':'未接続','Hook':'フック','Connected':'接続済み','Not connected':'未接続','API':'API',
+    'Daemon health':'デーモンの状態','Checking':'確認中','Healthy':'正常','Needs attention':'要確認','Unavailable':'利用不可','Daemon':'デーモン','Running':'実行中','Stopped':'停止','Interceptor':'インターセプター','Not attached':'未接続','Hook':'フック','Connected':'接続済み','Not connected':'未接続','API':'API',
     'In scope':'対象に含む','Not installed':'未インストール','Required':'必須','UID unavailable':'UID を利用できません','Target apps':'対象アプリ','Manage':'管理','Selected':'選択済み','Profile name':'プロファイル名',
     'No profiles yet. Create one to configure attestation and choose which apps it applies to.':'プロファイルはまだありません。作成すると、アテステーションと対象アプリを設定できます。'
   },
@@ -270,19 +270,77 @@ try { const saved = localStorage.getItem(storageKey); if (saved && LOCALES[saved
 
 export function getLanguage() { return language; }
 export function getLocales() { return Object.entries(LOCALES).map(([code, item]) => ({code, name:item.name})); }
+
+// Phrases that carry a value are listed with a placeholder: {n} a number, {x} text kept as it is,
+// {t} text that is itself translated. They are matched against the finished English phrase.
+const SLOTS = { n: '(\\d+)', x: '([\\s\\S]+?)', t: '([\\s\\S]+?)' };
+let patterns = [];
+let recent = new Map();
+
+function compilePatterns() {
+  recent = new Map();
+  patterns = Object.entries(LOCALES[language].strings)
+    .filter(([source]) => /\{[nxt]\d?\}/.test(source))
+    .sort(([a], [b]) => b.length - a.length)
+    .map(([source, target]) => {
+      const names = [];
+      const body = source.split(/(\{[nxt]\d?\})/).map((part, i) => {
+        if (i % 2 === 0) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        names.push(part.slice(1, -1));
+        return SLOTS[part[1]];
+      }).join('');
+      return { match: new RegExp('^' + body + '$'), names, target };
+    });
+}
+
+function fromPattern(source) {
+  for (const { match, names, target } of patterns) {
+    const found = match.exec(source);
+    if (!found) continue;
+    return target.replace(/\{([nxt]\d?)\}/g, (_, name) => {
+      const value = found[names.indexOf(name) + 1];
+      if (name[0] === 't') return t(value);
+      // Isolated, so right-to-left text around a date or a file name does not reorder it.
+      return name[0] === 'x' && LOCALES[language].dir === 'rtl' ? `\u2068${value}\u2069` : value;
+    });
+  }
+  return source;
+}
+
 export function t(value) {
   if (value == null) return value;
   const source = String(value);
-  const locale = LOCALES[language];
-  const exact = locale && locale.strings[source];
+  const exact = LOCALES[language].strings[source];
   if (exact) return exact;
-  const xmlCount = source.match(/^(\d+) XML files?$/);
-  if (xmlCount) return `${xmlCount[1]} ${t(Number(xmlCount[1]) === 1 ? 'XML file' : 'XML files')}`;
-  return source;
+  if (!patterns.length) return source;
+  if (!recent.has(source)) {
+    if (recent.size > 2000) recent.clear();
+    recent.set(source, fromPattern(source));
+  }
+  return recent.get(source);
 }
-export function setLanguage(code) {
+
+const loaded = new Set(['en']);
+
+// Each language's main vocabulary is its own file, read when that language is first used.
+export async function loadLanguage(code = language) {
+  if (!loaded.has(code)) {
+    try {
+      const { default: strings } = await import(`./locales/${code}.js`);
+      Object.assign(LOCALES[code].strings, strings);
+      loaded.add(code);
+    } catch (error) {
+      console.warn('[i18n] could not load', code, error);
+    }
+  }
+  if (code === language) compilePatterns();
+}
+
+export async function setLanguage(code) {
   if (!LOCALES[code]) return false;
+  await loadLanguage(code);
   language = code;
+  compilePatterns();
   try { localStorage.setItem(storageKey, code); } catch (_) {}
   document.documentElement.lang = code;
   document.documentElement.dir = LOCALES[code].dir;
@@ -292,6 +350,7 @@ export function setLanguage(code) {
 export function translateStatic(root = document) {
   root.querySelectorAll('[data-i18n]').forEach(node => { node.textContent = t(node.dataset.i18n); });
   root.querySelectorAll('[data-i18n-placeholder]').forEach(node => { node.placeholder = t(node.dataset.i18nPlaceholder); });
+  root.querySelectorAll('[data-i18n-label]').forEach(node => { node.setAttribute('aria-label', t(node.dataset.i18nLabel)); });
   document.documentElement.lang = language;
   document.documentElement.dir = LOCALES[language].dir;
 }

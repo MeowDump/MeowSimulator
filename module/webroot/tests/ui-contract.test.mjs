@@ -55,7 +55,7 @@ test("scope picker uses a clean app-list layout without bulk action controls", (
   assert.match(scope, /scope-pinned-summary/);
   assert.doesNotMatch(scope, /scope-ops-card|Select all|Invert|scope-package/);
   assert.match(css, /\.scope-search, \.scope-filters, \.scope-users\s*\{[^}]*position: static/s);
-  assert.match(css, /\.scope-row\s*\{[^}]*border-radius: 15px/s);
+  assert.match(css, /\.scope-row\s*\{[^}]*border-radius: var\(--r-inner\)/s);
 });
 
 test("scope waits for the live package inventory before marking saved entries unavailable", () => {
@@ -130,7 +130,7 @@ test("single-page feature slots follow the requested order", () => {
 test("Harvest is rendered as a collapsed disclosure by default", () => {
   const view = fs.readFileSync(new URL("../js/ui/system-view.js", import.meta.url), "utf8");
   assert.match(view, /el\("details", \{ class: "card harvest-disclosure" \}\)/);
-  assert.match(view, /el\("summary", \{ class: "harvest-summary" \}/);
+  assert.match(view, /summaryRow\("harvest-summary"/);
   assert.doesNotMatch(view, /harvest-disclosure[^\n]*open:/);
 });
 
@@ -149,7 +149,7 @@ test("update notice is the first home item and only renders for a confirmed avai
 test("home section titles use a compact type scale", () => {
   const css = fs.readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
   assert.match(css, /\.home-screen \.panel-title\s*\{[^}]*font-size:\s*15px/s);
-  assert.match(css, /\.home-screen \.update-title\s*\{[^}]*font-size:\s*14px/s);
+  assert.match(css, /\.home-screen \.update-minimal-title\s*\{[^}]*font-size:\s*17px/s);
 });
 
 
@@ -180,7 +180,7 @@ test("system dashboard keybox status shows only filename, expiry and verdict in 
   assert.doesNotMatch(dashboard, /dashboard-keybox-facts|Certificates|Revocation/);
   assert.match(css, /\.dashboard-keybox-row\s*\{[^}]*display: grid/s);
   assert.match(css, /grid-template-columns: minmax\(0, 1\.7fr\)/);
-  assert.match(css, /dashboard-keybox-row > :first-child \{\s*text-align: left/s);
+  assert.match(css, /dashboard-keybox-row > :first-child \{\s*text-align: start/s);
 });
 
 test("target app rows follow the reference card style with circular selection and no sticky controls", () => {
@@ -189,7 +189,8 @@ test("target app rows follow the reference card style with circular selection an
   assert.match(scope, /const cls = "scope-row"/);
   assert.match(scope, /class: "scope-check"/);
   assert.doesNotMatch(scope, /scope-package/);
-  assert.match(css, /\.scope-row\s*\{[^}]*border-radius: 15px/s);
+  assert.match(css, /\.scope-row\s*\{[^}]*border-radius: var\(--r-inner\)/s);
+  assert.match(css, /\.scope-list > \.scope-row\.selected\s*\{[^}]*border-radius: var\(--r-outer\)/s);
   assert.match(css, /\.scope-check\s*\{[^}]*border-radius: 50%/s);
   assert.match(css, /\.scope-search,\s*\.scope-filters,\s*\.scope-users\s*\{[^}]*position: static/s);
 });
@@ -197,7 +198,7 @@ test("target app rows follow the reference card style with circular selection an
 test("Display is folded by default", () => {
   const view = fs.readFileSync(new URL("../js/ui/system-view.js", import.meta.url), "utf8");
   assert.match(view, /el\("details", \{ class: "card display-disclosure" \}\)/);
-  assert.match(view, /class: "display-summary"/);
+  assert.match(view, /summaryRow\("display-summary"/);
   assert.doesNotMatch(view, /display-disclosure[^\n]*open:/);
 });
 
@@ -382,12 +383,19 @@ test("keybox import file picker accepts XML files from Android document provider
   assert.match(controller, /reader\.readAsText\(file\)/);
 });
 
-test("profile cards use a continuous parent shadow outline without clipping", () => {
+test("profile cards are filled surfaces, so there is no outline for Android WebView to clip", () => {
   const css = fs.readFileSync(new URL("../css/app.css", import.meta.url), "utf8");
-  const fix = css.split("/* Profile card border: avoid Android WebView clipping")[1];
-  assert.ok(fix, "final profile outline override exists");
-  assert.match(fix, /\.home-screen \.profile-entry\s*\{[^}]*overflow:\s*visible !important[^}]*box-shadow:\s*0 0 0 1px var\(--line\) !important/s);
-  assert.match(fix, /\.home-screen \.profile-entry::before,[\s\S]*?display:\s*none !important/s);
-  assert.match(fix, /\.home-screen \.profile-entry > \.list-row\s*\{[^}]*border:\s*0 !important/s);
-  assert.match(fix, /\.home-screen \.profile-entry > \.target-apps-card\s*\{[^}]*border-top:\s*1px solid var\(--line\) !important/s);
+  assert.match(css, /\.add-profile-disclosure, \.profile-entry\s*\{[^}]*background: var\(--card\)/s);
+  const rules = css.match(/[^{}]*\.profile-entry[^{}]*\{[^}]*\}/g) || [];
+  assert.ok(rules.length);
+  for (const rule of rules) assert.doesNotMatch(rule, /border(-top|-bottom)?:|box-shadow|outline/);
+});
+
+test("the interface honours its content security policy and stays offline", () => {
+  const root = new URL("../", import.meta.url);
+  const css = ["css/theme.css", "css/app.css"].map((p) => fs.readFileSync(new URL(p, root), "utf8")).join("\n");
+  const views = fs.readdirSync(new URL("js/ui/", root), { recursive: true }).filter((p) => p.endsWith(".js")).map((p) => fs.readFileSync(new URL("js/ui/" + p, root), "utf8")).join("\n");
+  assert.doesNotMatch(css, /url\(["']?https?:|@import/);
+  assert.doesNotMatch(views, /\bstyle:\s*["'`]/);
+  for (const [, file] of css.matchAll(/url\("\.\.\/(fonts\/[^"]+)"\)/g)) assert.ok(fs.existsSync(new URL(file, root)), file);
 });

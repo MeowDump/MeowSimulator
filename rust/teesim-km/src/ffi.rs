@@ -173,13 +173,46 @@ pub unsafe extern "C" fn teesim_km_init(keybox_ptr: *const u8, keybox_len: usize
     result.ok().flatten().unwrap_or(std::ptr::null_mut())
 }
 
+/// Copy the ids out of a `TsDeviceIds`. `None` when it is null or holds no value.
+///
+/// # Safety
+/// If non-null, `ids` must point to a valid `TsDeviceIds` whose spans are readable.
+unsafe fn device_ids(ids: *const TsDeviceIds) -> Option<AttestationIdInfo> {
+    let d = ids.as_ref()?;
+    let info = AttestationIdInfo {
+        brand: take_bytes(d.brand, d.brand_len),
+        device: take_bytes(d.device, d.device_len),
+        product: take_bytes(d.product, d.product_len),
+        serial: take_bytes(d.serial, d.serial_len),
+        imei: take_bytes(d.imei, d.imei_len),
+        imei2: take_bytes(d.imei2, d.imei2_len),
+        meid: take_bytes(d.meid, d.meid_len),
+        manufacturer: take_bytes(d.manufacturer, d.manufacturer_len),
+        model: take_bytes(d.model, d.model_len),
+    };
+    let any = [
+        &info.brand,
+        &info.device,
+        &info.product,
+        &info.serial,
+        &info.imei,
+        &info.imei2,
+        &info.meid,
+        &info.manufacturer,
+        &info.model,
+    ]
+    .iter()
+    .any(|v| !v.is_empty());
+    any.then_some(info)
+}
+
 /// Create a TA from a fully resolved profile configuration. See teesim_km.h for
 /// the integer encodings. Returns an opaque handle, or null on failure.
 ///
 /// # Safety
 /// `keybox_ptr` must point to `keybox_len` readable bytes; `vb_key`/`vb_hash`
-/// must each point to their stated length (or be null); if non-null, `ids` must
-/// point to a valid `TsDeviceIds` whose spans are readable.
+/// must each point to their stated length (or be null); if non-null, `ids` and
+/// `own_ids` must each point to a valid `TsDeviceIds` whose spans are readable.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn teesim_km_init_ex(
@@ -199,6 +232,7 @@ pub unsafe extern "C" fn teesim_km_init_ex(
     attest_version_tee: i32,
     attest_version_strongbox: i32,
     ids: *const TsDeviceIds,
+    own_ids: *const TsDeviceIds,
 ) -> *mut Ta {
     init_logging();
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -206,42 +240,6 @@ pub unsafe extern "C" fn teesim_km_init_ex(
             return None;
         }
         let xml = std::str::from_utf8(slice::from_raw_parts(keybox_ptr, keybox_len)).ok()?;
-
-        let attestation_ids = if ids.is_null() {
-            None
-        } else {
-            let d = &*ids;
-            let info = AttestationIdInfo {
-                brand: take_bytes(d.brand, d.brand_len),
-                device: take_bytes(d.device, d.device_len),
-                product: take_bytes(d.product, d.product_len),
-                serial: take_bytes(d.serial, d.serial_len),
-                imei: take_bytes(d.imei, d.imei_len),
-                imei2: take_bytes(d.imei2, d.imei2_len),
-                meid: take_bytes(d.meid, d.meid_len),
-                manufacturer: take_bytes(d.manufacturer, d.manufacturer_len),
-                model: take_bytes(d.model, d.model_len),
-            };
-            // Only offer ID attestation when at least one value is present.
-            let any = [
-                &info.brand,
-                &info.device,
-                &info.product,
-                &info.serial,
-                &info.imei,
-                &info.imei2,
-                &info.meid,
-                &info.manufacturer,
-                &info.model,
-            ]
-            .iter()
-            .any(|v| !v.is_empty());
-            if any {
-                Some(info)
-            } else {
-                None
-            }
-        };
 
         let cfg = TaConfig {
             keybox_xml: xml,
@@ -256,7 +254,8 @@ pub unsafe extern "C" fn teesim_km_init_ex(
             verified_boot_state,
             attest_version_tee,
             attest_version_strongbox,
-            attestation_ids,
+            attestation_ids: device_ids(ids),
+            own_ids: device_ids(own_ids),
         };
         match Ta::new_ex(cfg) {
             Ok(ta) => Some(Box::into_raw(Box::new(ta))),

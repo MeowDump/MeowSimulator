@@ -3,13 +3,13 @@
 // content) lives here. Nothing reaches the shell except via data/keybox-io.js, and
 // every name it forwards is re-validated there before a path is built.
 
-import { listKeyboxes, importKeybox, renameKeybox, deleteKeybox } from "../data/keybox-io.js";
+import { listKeyboxes, importKeybox, renameKeybox, trashKeybox, untrashKeybox, eraseKeybox, emptyTrash } from "../data/keybox-io.js";
 import { keyAdmin } from "../data/keyadmin.js";
 import { readRkpProps, setRkpProp, deleteRkpProp, restoreRkpProp } from "../data/rkp-io.js";
 import { renderKeyboxes, renderKeyboxImport, renderKeyboxInspect, fillKeyboxInspect, keyboxesAreExpanded } from "../ui/keybox-view.js";
 import { classifyKeyboxValidity } from "../domain/keybox-validity.js";
 import { renderRkpSection } from "../ui/rkp-view.js";
-import { el, toast, confirmDialog, promptDialog, openSheet, openOverlay } from "../ui/dom.js";
+import { el, toast, TOAST_ACTION_MS, confirmDialog, promptDialog, openSheet, openOverlay } from "../ui/dom.js";
 import { attachPullToRefresh } from "../ui/pull-refresh.js";
 
 export function create(mount, opts = {}) {
@@ -26,7 +26,7 @@ export function create(mount, opts = {}) {
   let sheetOverlay = null;  // { close } while the sheet is open
   let inspectOverlay = null; // { close } while the inspect drill-in is open
   let rkpRows = [];         // the Remote Key Provision knobs this device defines (empty => no section)
-  let rkpWrap = null;       // the <section> hosting that panel, recreated on every full render
+  let rkpWrap = null;       // the <section> hosting that panel, kept across renders
   const onValidityUpdate = typeof opts.onValidityUpdate === "function" ? opts.onValidityUpdate : () => {};
 
   function publishValidity() {
@@ -60,9 +60,14 @@ export function create(mount, opts = {}) {
   function render() {
     renderKeyboxes(mount, { files, validity, validityLoading }, actions); // clears mount, paints the Keyboxes panel
     // RKP is mounted independently so the page can place it before Profiles.
-    rkpWrap = rkpRows.length ? el("section", { class: "rkp-section" }) : null;
-    if (rkpMount !== mount) rkpMount.replaceChildren();
-    if (rkpWrap) { rkpMount.appendChild(rkpWrap); paintRkp(); }
+    if (!rkpRows.length) {
+      if (rkpWrap) rkpWrap.remove();
+      rkpWrap = null;
+      return;
+    }
+    if (!rkpWrap) rkpWrap = el("section", { class: "rkp-section" });
+    if (!rkpWrap.isConnected) rkpMount.appendChild(rkpWrap);
+    paintRkp();
   }
 
   function paintRkp() {
@@ -84,12 +89,12 @@ export function create(mount, opts = {}) {
   }
 
   async function loadValidity() {
-    if (validityPromise || !files.length) return validityPromise;
+    const names = files.filter((name) => !validity[name]);
+    if (validityPromise || !names.length) return validityPromise;
     const run = ++validityRun;
     validityLoading = true;
     render();
     publishValidity();
-    const names = files.filter((name) => !validity[name]);
     validityPromise = (async () => {
       let cursor = 0;
       const workers = Array.from({ length: Math.min(3, names.length) }, async () => {
@@ -242,10 +247,19 @@ export function create(mount, opts = {}) {
     },
 
     async delete(name) {
-      if (!(await confirmDialog(`Delete keybox "${name}"? This cannot be undone.`))) return;
-      const r = await deleteKeybox(name);
+      if (!(await confirmDialog(`Delete keybox "${name}"? You can undo this for a few seconds.`, { confirmLabel: "Delete" }))) return;
+      const r = await trashKeybox(name);
       if (!r.ok) { toast("Delete failed: " + (r.error || "unknown error")); return; }
-      toast("Deleted " + (r.name || name));
+      const erase = setTimeout(() => eraseKeybox(r.token), TOAST_ACTION_MS + 1000);
+      toast("Deleted " + r.name, {
+        label: "Undo",
+        run: async () => {
+          clearTimeout(erase);
+          const back = await untrashKeybox(r.token);
+          toast(back.ok ? "Restored " + back.name : "Restore failed: " + (back.error || "unknown error"));
+          return refresh();
+        },
+      });
       return refresh();
     },
   };
@@ -274,6 +288,7 @@ export function create(mount, opts = {}) {
   };
 
   attachPullToRefresh(mount, refresh);
+  emptyTrash(); // whatever an earlier visit was closed on before its undo ran out
 
   return {
     load() {

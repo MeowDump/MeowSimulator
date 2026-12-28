@@ -145,12 +145,7 @@ object PropStore {
             val saved = JSONObject()
             for ((k, v) in originals) saved.put(k, v)
             val root = JSONObject().put("bootId", bootId()).put("saved", saved)
-            val tmp = File(f.parentFile, "${f.name}.tmp")
-            tmp.writeText(root.toString(2) + "\n")
-            if (!tmp.renameTo(f)) {
-                f.writeText(root.toString(2) + "\n")
-                tmp.delete()
-            }
+            f.replaceText(root.toString(2) + "\n")
             return true
         } catch (e: Exception) {
             SystemLogger.warning(

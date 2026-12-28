@@ -12,18 +12,15 @@
 //   state   = { rows }   rows = [{ key, name, label, help, kind, value?, on? }]
 //   actions = { del(name), restore(name), toggle(name, on) }
 
-import { el, clear, svgIcon } from "./dom.js";
-
-// A trash-can glyph in the same 24x24, stroke-only style as dom.js's ICON_SEARCH/ICON_SORT.
-const ICON_TRASH = [
-  { d: "M3 6h18" },
-  { d: "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" },
-  { d: "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" },
-  { d: "M10 11v6" },
-  { d: "M14 11v6" },
-];
+import { el, clear, iconButton } from "./dom.js";
+import { icon } from "./icons.js";
+import { transition } from "./motion.js";
 
 export function renderRkpSection(host, state, actions) {
+  transition(host, () => drawRkp(host, state, actions));
+}
+
+function drawRkp(host, state, actions) {
   clear(host);
   const rows = (state && state.rows) || [];
   if (!rows.length) return; // no RKP properties on this device => no section
@@ -32,15 +29,17 @@ export function renderRkpSection(host, state, actions) {
   // keybox stays in effect. Deleting them is an escape hatch for the rare device where keybox
   // attestation explicitly fails — hence the calm, informational tone. Only shown while there is a
   // still-present rkp_only prop left to delete.
+  const card = el("div", { class: "rkp-card rows" });
   if (rows.some((r) => r.kind === "active")) {
-    host.appendChild(el("div", { class: "card rkp-card" }, [el("div", { class: "banner" }, [
-      el("div", { text: "Usually no changes are needed." }),
-      el("div", { class: "muted small", text:
-        "Remove these only if keybox attestation fails. Removed properties are reapplied on every boot until restored." }),
-    ])]));
+    card.appendChild(el("div", { class: "banner" }, [
+      icon("info"),
+      el("div", { class: "banner-text" }, [
+        el("strong", { text: "Usually no changes are needed." }),
+        el("div", { class: "small", text:
+          "Remove these only if keybox attestation fails. Removed properties are reapplied on every boot until restored." }),
+      ]),
+    ]));
   }
-
-  const card = el("div", { class: "card rkp-card" });
   for (const r of rows) card.appendChild(rkpRow(r, actions));
   host.appendChild(card);
 }
@@ -75,11 +74,7 @@ function toggleRow(r, actions) {
 
 // A present rkp_only prop — a square trash button that deletes it.
 function activeRow(r, actions) {
-  const btn = el("button", {
-    class: "rkp-del", type: "button",
-    title: "Delete " + r.name, "aria-label": "Delete " + r.name,
-    onclick: () => actions.del(r.name),
-  }, [svgIcon(ICON_TRASH, { size: 18 })]);
+  const btn = iconButton("delete", "Delete " + r.name, () => actions.del(r.name), { cls: "danger" });
   return el("div", { class: "field toggle-field rkp-row" }, [
     el("div", { class: "toggle-row" }, [
       el("div", { class: "toggle-main" }, [

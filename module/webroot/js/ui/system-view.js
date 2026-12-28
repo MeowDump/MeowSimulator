@@ -16,23 +16,35 @@
 //   }
 //   actions = { onInstall(), onSelectVariant(v), onToggleNotes() }
 
-import { el, clear, disclosure, svgIcon } from "./dom.js";
+import { el, clear, disclosure, summaryRow } from "./dom.js";
 import { renderMarkdown } from "./markdown.js";
+import { transition } from "./motion.js";
+import { badge } from "./shapes.js";
 
 export function renderSystem(mount, state, actions, slots = {}) {
   const healthMount = slots.healthMount || mount;
   const displayMount = slots.displayMount || mount;
   const harvestMount = slots.harvestMount || mount;
   if (!slots.healthMount && !slots.displayMount && !slots.harvestMount) clear(mount);
-  else [healthMount, displayMount, harvestMount].forEach((node) => node.replaceChildren());
 
-  healthMount.appendChild(tag(healthCard(state.status || null, state.keyboxSummary || null), "health"));
-  displayMount.appendChild(tag(displayCard(!!state.fullScreen, actions), "display"));
-  harvestMount.appendChild(tag(harvestCard(state.status || null, actions), "harvest"));
+  place(healthMount, healthCard(state.status || null, state.keyboxSummary || null, actions), "health");
+  place(displayMount, displayCard(state, actions), "display");
+  place(harvestMount, harvestCard(state.status || null, actions), "harvest");
+}
+
+// Put a card in its slot, keeping it unfolded if the one it replaces was.
+function place(slot, card, name) {
+  const old = slot.querySelector(`[data-card="${name}"]`);
+  tag(card, name).open = !!(old && old.open);
+  if (old && old.isEqualNode(card)) return;
+  transition(slot, () => { if (old) old.replaceWith(card); else slot.appendChild(card); });
 }
 
 export function renderUpdatePanel(mount, state, actions) {
-  if (!mount) return;
+  if (mount) transition(mount, () => drawUpdatePanel(mount, state, actions));
+}
+
+function drawUpdatePanel(mount, state, actions) {
   clear(mount);
   // The updater is an actionable notice, not a permanent status card. Keep it
   // completely out of the layout until a completed probe confirms an installable update.
@@ -56,16 +68,16 @@ export function refreshHealth(mount, status, actions, slots = {}, keyboxSummary 
   const oldHarvest = harvestMount.querySelector('[data-card="harvest"]');
   if (!oldHealth || !oldHarvest) return false;
   const wasHealthOpen = oldHealth.open;
-  const nextHealth = tag(healthCard(status, keyboxSummary), "health");
+  const nextHealth = tag(healthCard(status, keyboxSummary, actions), "health");
   nextHealth.open = wasHealthOpen;
-  oldHealth.replaceWith(nextHealth);
+  if (!oldHealth.isEqualNode(nextHealth)) transition(healthMount, () => oldHealth.replaceWith(nextHealth));
   const active = document.activeElement;
   const editing = active && active.tagName === "INPUT" && oldHarvest.contains(active);
   if (!editing) {
     const wasOpen = oldHarvest.open;
     const nextHarvest = tag(harvestCard(status, actions), "harvest");
     nextHarvest.open = wasOpen;
-    oldHarvest.replaceWith(nextHarvest);
+    if (!oldHarvest.isEqualNode(nextHarvest)) oldHarvest.replaceWith(nextHarvest);
   }
   return true;
 }
@@ -77,52 +89,72 @@ function tag(card, name) {
 }
 
 // --- display preferences -------------------------------------------------
-function displayCard(enabled, actions) {
-  const id = "display-fullscreen-toggle";
-  const input = el("input", {
-    id, type: "checkbox", class: "switch-input", checked: enabled, role: "switch",
-    "aria-checked": enabled ? "true" : "false",
-    onchange: (event) => actions.onToggleFullScreen(event.target.checked),
-  });
-  const control = el("span", { class: "switch" }, [
-    input,
-    el("span", { class: "switch-track", "aria-hidden": "true" }, [el("span", { class: "switch-thumb" })]),
+function displayToggle(id, label, help, enabled, onToggle) {
+  return el("div", { class: "toggle-row" }, [
+    el("label", { class: "toggle-main", for: id }, [
+      el("span", { class: "field-label", text: label }),
+      el("span", { class: "field-help", text: help }),
+    ]),
+    el("span", { class: "switch" }, [
+      el("input", {
+        id, type: "checkbox", class: "switch-input", checked: enabled, role: "switch",
+        "aria-checked": enabled ? "true" : "false",
+        onchange: (event) => onToggle(event.target.checked, event.target),
+      }),
+      el("span", { class: "switch-track", "aria-hidden": "true" }, [el("span", { class: "switch-thumb" })]),
+    ]),
   ]);
+}
+
+function displayCard({ fullScreen, wallpaperColors }, actions) {
   const card = el("details", { class: "card display-disclosure" });
-  card.appendChild(el("summary", { class: "display-summary" }, [
-    el("span", { class: "display-summary-title", text: "Display" }),
-    el("span", { class: "display-chevron", "aria-hidden": "true" }),
+  card.appendChild(summaryRow("display-summary", "fullscreen", "pink", [
+    el("span", { class: "summary-title", text: "Display" }),
   ]));
   card.appendChild(el("div", { class: "display-content" }, [
-    el("div", { class: "toggle-row" }, [
-      el("label", { class: "toggle-main", for: id }, [
-        el("span", { class: "field-label", text: "Full screen" }),
-        el("span", { class: "field-help", text: "Hide the Android status and navigation bars while using MeowSimulator." }),
-      ]),
-      control,
-    ]),
+    displayToggle("display-fullscreen-toggle", "Full screen",
+      "Hide the Android status and navigation bars while using MeowSimulator.",
+      !!fullScreen, (on) => actions.onToggleFullScreen(on)),
+    displayToggle("display-wallpaper-toggle", "Monet theme",
+      "Use the colors Android picked from your wallpaper instead of violet.",
+      !!wallpaperColors, (on, input) => actions.onToggleWallpaperColors(on, input)),
   ]));
   return card;
 }
 
 // --- system dashboard -----------------------------------------------------
-function healthCard(status, keyboxSummary = null) {
+const UNUSABLE = new Set(["revoked", "expired", "invalid"]);
+
+// What the folded dashboard says about the keyboxes, or null when none has a problem.
+function keyboxWarning(files, validity) {
+  const bad = files.filter((name) => validity[name] && UNUSABLE.has(validity[name].status));
+  if (!bad.length) return null;
+  const what = bad.every((name) => validity[name].status === "revoked") ? "revoked" : "not usable";
+  return {
+    all: bad.length === files.length,
+    text: files.length === 1 ? "Keybox " + what : `${bad.length} of ${files.length} keyboxes ${what}`,
+  };
+}
+
+function healthCard(status, keyboxSummary, actions) {
   const reachable = !!(status && status.reachable !== false);
-  const healthy = !!(status && status.daemonRunning && status.hookActive && reachable);
+  const files = keyboxSummary && Array.isArray(keyboxSummary.files) ? keyboxSummary.files : [];
+  const validity = keyboxSummary && keyboxSummary.validity ? keyboxSummary.validity : {};
+  const warning = keyboxWarning(files, validity);
+  const healthy = !!(status && status.daemonRunning && status.hookActive && reachable) && !(warning && warning.all);
   const overall = !status ? "Checking" : healthy ? "Healthy" : (reachable ? "Attention needed" : "Unavailable");
   const overallClass = !status ? "pending" : healthy ? "ok" : (reachable ? "warn" : "off");
   const card = el("details", { class: "card health-card system-dashboard" });
+  card.dataset.tone = overallClass;
 
   const summary = el("summary", { class: "dashboard-summary" }, [
-    el("span", { class: "dashboard-summary-icon", "aria-hidden": "true" }, [
-      svgIcon([{ d: "M3 12h4l2.5-6 5 12 2.5-6H21" }], { size: 19 }),
-    ]),
+    badge({ icon: !status || healthy ? "health" : "alert" }, { name: "cookie9", cls: "dashboard-badge" }),
     el("span", { class: "dashboard-summary-copy" }, [
       el("strong", { text: "System dashboard" }),
-      el("span", { text: "Device and keybox health" }),
+      el("span", { text: warning ? warning.text : "Device and keybox health" }),
     ]),
     el("span", { class: "dashboard-overall " + overallClass, text: overall }),
-    el("span", { class: "dashboard-chevron", "aria-hidden": "true" }),
+    el("span", { class: "chevron-down", "aria-hidden": "true" }),
   ]);
   card.appendChild(summary);
 
@@ -168,8 +200,6 @@ function healthCard(status, keyboxSummary = null) {
   services.appendChild(serviceList);
   body.appendChild(services);
 
-  const files = keyboxSummary && Array.isArray(keyboxSummary.files) ? keyboxSummary.files : [];
-  const validity = keyboxSummary && keyboxSummary.validity ? keyboxSummary.validity : {};
   const keyboxSection = el("section", { class: "dashboard-section dashboard-keybox-section" }, [
     el("div", { class: "dashboard-section-heading" }, [
       el("strong", { text: "Keybox status" }),
@@ -217,6 +247,15 @@ function healthCard(status, keyboxSummary = null) {
   if (status && !reachable) {
     body.appendChild(el("p", { class: "dashboard-error-text", text: status.error || "The daemon status endpoint is unavailable." }));
   }
+  body.appendChild(el("section", { class: "dashboard-section" }, [
+    el("div", { class: "dashboard-section-heading" }, [
+      el("strong", { text: "Logs" }),
+    ]),
+    el("div", { class: "dashboard-logs" }, [
+      el("span", { text: "Found a problem? Save the logs and send the file to the developer." }),
+      el("button", { class: "btn small", type: "button", text: "Save logs", onclick: () => actions.onSaveLogs() }),
+    ]),
+  ]));
   card.appendChild(body);
   return card;
 }
@@ -231,7 +270,7 @@ function healthCard(status, keyboxSummary = null) {
 // on a device with no working hardware, a synthesized level/version.
 //
 // The fabricated values the user may edit (synthesized level/version, and an all-zero verified-boot
-// key/hash) get an inline editor; the rest are read-only, badged by source. Ids are shown but not editable
+// key/hash) get an inline editor; the rest are read-only. Ids are shown but not editable
 // here — spoofing an id is a per-profile concern in the profile editor (that is what "override" means).
 //
 // The harvest level the user last selected, kept across the status poll so a StrongBox click doesn't snap
@@ -241,11 +280,10 @@ let harvestMode = "tee";
 function harvestCard(status, actions = {}) {
   const h = status && status.harvest;
   const card = el("details", { class: "card harvest-disclosure" });
-  card.appendChild(el("summary", { class: "harvest-summary" }, [
-    el("h2", { text: "Harvest" }),
-    el("span", { class: "harvest-chevron", "aria-hidden": "true" }),
+  card.appendChild(summaryRow("harvest-summary", "harvest", "green", [
+    el("h2", { class: "summary-title", text: "Harvest" }),
   ]));
-  if (!status) { card.appendChild(el("p", { class: "muted harvest-content", text: "—" })); return card; }
+  if (!status) { card.appendChild(el("p", { class: "muted harvest-content", text: "Checking…" })); return card; }
   if (!h) { card.appendChild(el("p", { class: "muted harvest-content", text: "No harvest record yet." })); return card; }
 
   const failed = !!h.harvestFailed;
@@ -259,43 +297,36 @@ function harvestCard(status, actions = {}) {
   ];
   if (failed || !modes.some((m) => m.key === harvestMode)) harvestMode = "tee";
   const chipEls = modes.map((m) =>
-    el("button", { class: "chip clickable", type: "button", onclick: () => select(m.key) }, [
-      el("span", { class: "dot ok" }),
-      el("span", { text: m.label }),
-    ]),
+    el("button", { class: "seg", type: "button", text: m.label, onclick: () => select(m.key) }),
   );
   const content = el("div", { class: "harvest-content" });
-  if (!failed) content.appendChild(el("div", { class: "harvest-modes" }, chipEls));
+  if (!failed) content.appendChild(el("div", { class: "segmented segmented-block", role: "group" }, chipEls));
 
   const body = el("div", { class: "harvest-body" });
   // Captured is chip-dependent (StrongBox reads a different level), so it is rebuilt on every chip click.
   // The Overrides group does not depend on the chip and holds the edit inputs, so it is built once and
   // left untouched — a chip click never tears down a value being typed.
-  const capturedBox = el("div");
-  body.appendChild(capturedBox);
+  const capturedBox = el("div", { class: "kv-group" });
+  if (!failed) body.appendChild(capturedBox);
   content.appendChild(body);
   card.appendChild(content);
 
   function select(m) {
     harvestMode = m;
-    modes.forEach((mode, i) => chipEls[i].classList.toggle("selected", mode.key === m));
+    modes.forEach((mode, i) => {
+      chipEls[i].classList.toggle("on", mode.key === m);
+      chipEls[i].setAttribute("aria-pressed", mode.key === m ? "true" : "false");
+    });
     renderCaptured();
   }
 
   function renderCaptured() {
     capturedBox.replaceChildren();
     const sb = harvestMode === "strongbox";
-    if (failed) {
-      capturedBox.appendChild(el("div", { class: "muted small", text: "No key was attestable (common on certain models after unlocking the bootloader), so nothing was captured — every value below is synthesized." }));
-      return;
-    }
-    if (sb && !sbAvailable) {
-      capturedBox.appendChild(el("div", { class: "muted small", text: "StrongBox has no working hardware on this device; keys requested at StrongBox are generated (not patched) at the TEE version." }));
-    }
     capturedBox.appendChild(el("h3", { text: "Captured" }));
     const rows = el("div", { class: "kv-list" });
     // Show ONLY genuinely captured values. A field the leaf did not carry (null/undefined/empty) gets no
-    // row at all — never a "—" or any other placeholder. Every value passed here is the raw capture. A
+    // row at all — never a placeholder. Every value passed here is the raw capture. A
     // value that has a fabricated counterpart (it is what the device reported but NOT what we present) is
     // struck + red; the value we present for it shows in the Fabricated group below.
     const add = (label, val) => {
@@ -327,20 +358,20 @@ function harvestCard(status, actions = {}) {
     capturedBox.appendChild(rows);
   }
 
-  select(harvestMode);
+  if (!failed) select(harvestMode);
   const ov = overridesGroup(overrides, actions);
   if (ov) body.appendChild(ov);
   return card;
 }
 
-// The Fabricated group: every field we present in place of (or absent from) the raw capture, each with a
-// source badge. Editable ones (synthesized level/version, all-zero boot key/hash) get an inline editor.
+// The Fabricated group: every field we present in place of (or absent from) the raw capture.
+// Editable ones (synthesized level/version, all-zero boot key/hash) get an inline editor.
 function overridesGroup(overrides, actions) {
   const fields = ORDER.filter((f) => overrides[f]).concat(
     Object.keys(overrides).filter((f) => !ORDER.includes(f)),
   );
   if (!fields.length) return null;
-  const box = el("div");
+  const box = el("div", { class: "kv-group" });
   box.appendChild(el("h3", { text: "Fabricated" }));
   const rows = el("div", { class: "kv-list" });
   for (const field of fields) rows.appendChild(overrideRow(field, overrides[field], actions));
@@ -360,13 +391,10 @@ const ORDER = [
   "serial", "imei", "imei2", "meid",
 ];
 
-const SOURCE_LABEL = { required: "required", supplement: "supplement", synthesized: "synthesized" };
 const HEX_FIELDS = new Set(["verifiedBootKey", "verifiedBootHash", "moduleHash"]);
 
 function overrideRow(field, o, actions) {
-  const badge = el("span", { class: "badge badge-" + (o.source || "required"), text: SOURCE_LABEL[o.source] || o.source || "" });
-  const edited = o.userEdited ? el("span", { class: "badge badge-edited", text: "edited" }) : null;
-  const label = el("span", { class: "kv-label" }, [field, badge, edited]);
+  const label = el("span", { class: "kv-label" }, [field]);
 
   if (!o.editable) {
     const val = el("span", { class: "kv-val" + (HEX_FIELDS.has(field) ? " mono kv-hex" : ""), text: fmtOverrideValue(field, o.value) });
@@ -377,10 +405,11 @@ function overrideRow(field, o, actions) {
   const input = editorFor(field, o.value);
   const save = el("button", {
     class: "btn small", type: "button",
+    text: "Save",
     onclick: () => actions.onSaveOverride && actions.onSaveOverride(field, String(input.value).trim()),
-  }, "Save");
+  });
   const reset = o.userEdited
-    ? el("button", { class: "linklike small", type: "button", onclick: () => actions.onResetOverride && actions.onResetOverride(field) }, "reset")
+    ? el("button", { class: "linklike small", type: "button", text: "reset", onclick: () => actions.onResetOverride && actions.onResetOverride(field) })
     : null;
   return el("div", { class: "kv kv-stack" }, [label, el("div", { class: "ov-edit" }, [input, save, reset])]);
 }
@@ -405,14 +434,14 @@ function editorFor(field, value) {
 
 // Display formatting for an override's machine value, by field.
 function fmtOverrideValue(field, value) {
-  if (value == null || value === "") return "—";
+  if (value == null || value === "") return "Unknown";
   if (field === "verifiedBootState") return named(Number(value)) + " (" + value + ")";
   if (field === "attestationSecurityLevel" || field === "keymasterSecurityLevel") return secLevel(Number(value));
   return String(value);
 }
 
 function secLevel(n) {
-  if (n == null || Number.isNaN(n)) return "—";
+  if (n == null || Number.isNaN(n)) return "Unknown";
   const names = ["Software", "TrustedEnvironment", "StrongBox"];
   return (typeof n === "number" && names[n] ? names[n] : String(n)) + " (" + n + ")";
 }
@@ -432,13 +461,13 @@ function hexRow(rows, label, hex, replaced) {
   const flag = allZero ? el("span", { class: "chip warn small", text: "all zero" }) : null;
   rows.appendChild(el("div", { class: "kv kv-stack" + (replaced ? " kv-replaced" : "") }, [
     el("span", { class: "kv-label" }, [label, flag]),
-    el("span", { class: "mono kv-hex", text: hex || "—" }),
+    el("span", { class: "mono kv-hex", text: hex || "Unknown" }),
   ]));
 }
 
 function fmtTime(ms) {
   const n = Number(ms);
-  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (!Number.isFinite(n) || n <= 0) return "Unknown";
   try { return new Date(n).toLocaleString(); } catch { return String(ms); }
 }
 
@@ -454,6 +483,7 @@ function updateCard(s, actions) {
   });
 
   card.appendChild(el("div", { class: "update-minimal-head" }, [
+    badge({ icon: "update" }, { name: "cookie12", cls: "update-badge" }),
     el("div", { class: "update-minimal-copy" }, [
       el("strong", { class: "update-minimal-title", text: "Update available" }),
       el("span", { class: "update-minimal-version mono", text: "canary-" + ((latest && latest.code) || "?") }),
@@ -462,7 +492,7 @@ function updateCard(s, actions) {
     installButton,
   ]));
 
-  card.appendChild(disclosure("Release details", el("div", { class: "update-details" }, [
+  card.appendChild(disclosure(el("span", { text: "Release details" }), el("div", { class: "update-details" }, [
     el("div", { class: "field" }, [
       el("span", { class: "field-label", text: "Build variant" }),
       segmented(variant, ["release", "debug"], actions.onSelectVariant, installing),
@@ -515,15 +545,11 @@ function whatsNew(latest) {
 function segmented(value, options, onSelect, disabled) {
   return el("div", { class: "segmented", role: "group", "aria-label": "Build variant" },
     options.map((opt) => el("button", {
-      type: "button", class: "seg" + (opt === value ? " on" : ""),
+      "data-key": "variant:" + opt, type: "button", class: "seg" + (opt === value ? " on" : ""),
       "aria-pressed": opt === value ? "true" : "false", disabled: !!disabled,
       text: opt.charAt(0).toUpperCase() + opt.slice(1),
       onclick: () => onSelect(opt),
     })));
-}
-
-function row(label, valueNode) {
-  return el("div", { class: "row" }, [el("span", { text: label }), valueNode]);
 }
 
 function humanSize(bytes) {

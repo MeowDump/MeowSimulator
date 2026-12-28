@@ -96,8 +96,8 @@ export const FIELDS = [
     re: MODE_RE,
     optionLabels: { patch: "Patch", generation: "Generation" },
     optionHelp: {
-      patch: "Keeps the real hardware key and re-signs only its attestation with the keybox — " +
-        "fewer detection points. A level whose hardware is unavailable falls back to generation.",
+      patch: "Keeps the real hardware key and re-signs only its attestation with the keybox, " +
+        "with fewer detection points. A level whose hardware is unavailable falls back to generation.",
       generation: "Mints the whole key in software under the keybox. Works at every level.",
     },
   },

@@ -57,3 +57,11 @@ Vendored sources
    ServiceManager, IPackageManager, SystemProperties, the keystore providers)
    as compile-only signatures matching AOSP's. They are never packaged; the
    device supplies the real implementations at runtime. Apache License 2.0.
+
+9. module/webroot/fonts/ — subsets of Google Sans Flex
+   (https://github.com/googlefonts/googlesans-flex) and Google Sans Code
+   (https://github.com/googlefonts/googlesans-code), bundled so the WebUI works
+   offline. SIL Open Font License 1.1; the text is in module/webroot/fonts/OFL.txt.
+
+10. module/webroot/js/ui/icons.js embeds outlines from Material Symbols
+   (https://github.com/google/material-design-icons). Apache License 2.0.

@@ -11,6 +11,8 @@
 // children — never removes it. attachPullToRefresh returns a detach() that removes the spinner and
 // listeners; call it when the surface goes away (an overlay close) so the fixed dot doesn't leak.
 
+import { loader } from "./shapes.js";
+
 const THRESHOLD = 64; // px of pull (after resistance) that commits a refresh
 const MAX = 92; // clamp the pull travel
 const RESIST = 0.5; // the drag feels heavier than 1:1
@@ -18,7 +20,9 @@ const RESIST = 0.5; // the drag feels heavier than 1:1
 export function attachPullToRefresh(screen, onRefresh, opts = {}) {
   const dot = document.createElement("div");
   dot.className = "ptr";
-  dot.appendChild(document.createElement("div")).className = "ptr-spin";
+  const disc = dot.appendChild(document.createElement("div"));
+  disc.className = "ptr-spin";
+  disc.appendChild(loader());
   if (opts.zIndex) dot.style.zIndex = String(opts.zIndex);
   document.body.appendChild(dot);
 
@@ -27,6 +31,7 @@ export function attachPullToRefresh(screen, onRefresh, opts = {}) {
   const place = (d, op) => {
     dot.style.transform = `translateX(-50%) translateY(${d}px)`;
     dot.style.opacity = String(op);
+    disc.style.transform = `scale(${0.6 + 0.4 * op}) rotate(${d * 2.5}deg)`;
   };
 
   let startY = 0;

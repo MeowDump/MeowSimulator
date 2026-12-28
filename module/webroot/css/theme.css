@@ -1,77 +1,156 @@
-/* Design tokens + a minimal reset. No component rules live here.
+/* Design tokens and a minimal reset. No component rules live here.
  *
- * Light palette on bare :root. Dark is defined twice on purpose: under
- * prefers-color-scheme (guarded so an explicit light choice wins) and under an
- * explicit [data-theme="dark"] (so a future toggle wins in both directions).
- * The palette values are lifted verbatim from the original monolithic UI. */
+ * Dark is defined twice on purpose: under prefers-color-scheme, guarded so an explicit light
+ * choice wins, and under [data-theme="dark"], so the toggle wins in both directions. */
+
+@font-face {
+  font-family: "Google Sans Flex"; font-weight: 1 1000; font-display: block;
+  src: url("../fonts/google-sans-flex.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212;
+}
+@font-face {
+  font-family: "Google Sans Code"; font-weight: 300 800; font-display: swap;
+  src: url("../fonts/google-sans-code.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212;
+}
 
 :root {
-  --bg: #f4f5f7;
+  color-scheme: light;
+
+  --primary: #6250a4;
+  --on-primary: #ffffff;
+  --primary-container: #e9ddff;
+  --on-primary-container: #4a3a89;
+  --tonal: #ebe3f8;
+  --on-tonal: #4a3a89;
+  --error: #b3261e;
+  --on-error: #ffffff;
+  --error-container: #f9dedc;
+  --on-error-container: #8c1d18;
+  --success: #146c2e;
+  --on-success: #ffffff;
+  --success-container: #cdf1d7;
+  --on-success-container: #0f5223;
+  --warning: #8a5000;
+  --on-warning: #ffffff;
+  --warning-container: #ffe3a8;
+  --on-warning-container: #5c3b00;
+  --blue: #d3e3fd;
+  --on-blue: #0842a0;
+  --pink: #ffd8e8;
+  --on-pink: #7d2952;
+
+  --fg: #1d1b20;
+  --fg-muted: #5c5865;
+  --outline: #7a7583;
+  --line: #d6cfdf;
+  --inverse: #322f35;
+  --on-inverse: #f5eff7;
+
+  --page: #f4eff9;
   --card: #ffffff;
-  --fg: #16181d;
-  --muted: #667085;
-  --line: #e3e6ea;
-  --accent: #3b7dd8;
-  --accent-fg: #fff;
-  --ok: #1a8f4c;
-  --off: #c0392b;
-  --danger: #c0392b;
-  --danger-fg: #fff;
-  --warn: #c9821a;
-  --chip: #eef1f5;
-  --accent-weak: #e7effb;
+  --well: #f4eff9;
+  --well-strong: #e7e0ef;
+  --bar: #ebe5f3;
+  --raised: #fbf8fe;
+
+  --font: "Google Sans Flex", "Google Sans Text", "Google Sans", Roboto, "Noto Sans", system-ui, sans-serif;
+  --font-mono: "Google Sans Code", "Roboto Mono", ui-monospace, monospace;
+  --headline: 500 24px/30px var(--font);
+  --title-large: 500 20px/26px var(--font);
+  --title: 500 16px/22px var(--font);
+  --title-small: 500 14px/20px var(--font);
+  --body-large: 400 16px/24px var(--font);
+  --body: 400 14px/20px var(--font);
+  --body-small: 400 12.5px/17px var(--font);
+  --label: 500 14px/20px var(--font);
+  --label-small: 500 12px/16px var(--font);
+
+  --shadow-2: 0 1px 3px rgba(0, 0, 0, .12), 0 4px 12px rgba(0, 0, 0, .1);
+  --shadow-3: 0 2px 4px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .14);
+
+  --dir: 1;
+
+  /* Android's expressive springs: fast 800/0.6, default 380/0.8, slow 200/0.8 (stiffness/damping). */
+  --dur-fast: 325ms;
+  --dur-default: 354ms;
+  --dur-slow: 488ms;
+  --dur-emphasized: 460ms;
+  --dur-collapse: 340ms;
+  --dur-exit: 200ms;
+  --ease-fast: cubic-bezier(.42, 1.67, .21, .9);
+  --ease-default: cubic-bezier(.38, 1.21, .22, 1);
+  --ease-slow: cubic-bezier(.39, 1.29, .35, .98);
+  --ease-emphasized: cubic-bezier(.05, .7, .1, 1);
+  --ease-collapse: cubic-bezier(.3, 0, 0, 1);
+  --ease-exit: cubic-bezier(.3, 0, .8, .15);
+  --spring-fast: var(--dur-fast) var(--ease-fast);
+  --spring: var(--dur-default) var(--ease-default);
+  --spring-slow: var(--dur-slow) var(--ease-slow);
+  --fade: 180ms cubic-bezier(.31, .94, .34, 1);
 }
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-fast: linear(0, 0.063, 0.211, 0.397, 0.584, 0.751, 0.885, 0.983, 1.047, 1.082, 1.094, 1.091, 1.079, 1.062, 1.044, 1.027, 1.014, 1.004, 0.997, 0.993, 0.991, 0.991, 0.992, 0.994, 1);
+    --ease-default: linear(0, 0.035, 0.121, 0.233, 0.355, 0.474, 0.583, 0.68, 0.762, 0.83, 0.883, 0.925, 0.956, 0.979, 0.995, 1.005, 1.011, 1.014, 1.015, 1.015, 1.014, 1.012, 1.01, 1.008, 1);
+    --ease-slow: linear(0, 0.035, 0.121, 0.233, 0.355, 0.474, 0.583, 0.68, 0.762, 0.83, 0.883, 0.925, 0.956, 0.979, 0.995, 1.005, 1.011, 1.014, 1.015, 1.015, 1.014, 1.012, 1.01, 1.008, 1);
+  }
+}
+
+[dir="rtl"] { --dir: -1; }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #14161a;
-    --card: #1d2026;
-    --fg: #e6e8ec;
-    --muted: #9aa3b0;
-    --line: #2a2e36;
-    --accent: #5b9bf0;
-    --accent-fg: #0b1220;
-    --ok: #35c46e;
-    --off: #e05a4b;
-    --danger: #e05a4b;
-    --danger-fg: #fff;
-    --warn: #e6a94d;
-    --chip: #262b33;
-    --accent-weak: #223046;
+    color-scheme: dark;
+    --primary: #cfbdfe; --on-primary: #36265f; --primary-container: #483b70; --on-primary-container: #eaddff;
+    --tonal: #3d3749; --on-tonal: #e8def8;
+    --error: #f2b8b5; --on-error: #601410; --error-container: #5e2420; --on-error-container: #ffdad6;
+    --success: #6dd58c; --on-success: #0a3818; --success-container: #1b3d27; --on-success-container: #c4eed0;
+    --warning: #ffbb5c; --on-warning: #462a00; --warning-container: #4a3813; --on-warning-container: #ffe2ab;
+    --blue: #213b63; --on-blue: #d6e3ff; --pink: #592c42; --on-pink: #ffd8e4;
+    --fg: #e6e1e9; --fg-muted: #c9c4d0; --outline: #938f99; --line: #49454f;
+    --inverse: #e6e1e9; --on-inverse: #322f35;
+    --page: #131217; --card: #1f1d25; --well: #2b2833; --well-strong: #3b3745; --bar: #211f28; --raised: #2b2933;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #14161a;
-  --card: #1d2026;
-  --fg: #e6e8ec;
-  --muted: #9aa3b0;
-  --line: #2a2e36;
-  --accent: #5b9bf0;
-  --accent-fg: #0b1220;
-  --ok: #35c46e;
-  --off: #e05a4b;
-  --danger: #e05a4b;
-  --danger-fg: #fff;
-  --warn: #e6a94d;
-  --chip: #262b33;
-  --accent-weak: #223046;
+  color-scheme: dark;
+  --primary: #cfbdfe; --on-primary: #36265f; --primary-container: #483b70; --on-primary-container: #eaddff;
+  --tonal: #3d3749; --on-tonal: #e8def8;
+  --error: #f2b8b5; --on-error: #601410; --error-container: #5e2420; --on-error-container: #ffdad6;
+  --success: #6dd58c; --on-success: #0a3818; --success-container: #1b3d27; --on-success-container: #c4eed0;
+  --warning: #ffbb5c; --on-warning: #462a00; --warning-container: #4a3813; --on-warning-container: #ffe2ab;
+  --blue: #213b63; --on-blue: #d6e3ff; --pink: #592c42; --on-pink: #ffd8e4;
+  --fg: #e6e1e9; --fg-muted: #c9c4d0; --outline: #938f99; --line: #49454f;
+  --inverse: #e6e1e9; --on-inverse: #322f35;
+  --page: #131217; --card: #1f1d25; --well: #2b2833; --well-strong: #3b3745; --bar: #211f28; --raised: #2b2933;
 }
 
-* { box-sizing: border-box; }
+*, ::before, ::after { box-sizing: border-box; }
 
-/* A component may set display on an element that also carries [hidden] (e.g. the
- * flex .screen panels app.js toggles). Keep [hidden] authoritative so a hidden
- * panel truly collapses — this is also what makes offsetParent null there, which
- * keeps background refresh work scoped to the active panel. */
+/* Keep [hidden] authoritative over any display a component sets. */
 [hidden] { display: none !important; }
 
-html, body { height: 100%; }
+html, body { height: 100%; overscroll-behavior-y: contain; }
+
+html { background: var(--page); }
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--page);
   color: var(--fg);
-  font: 15px/1.5 -apple-system, Roboto, "Segoe UI", sans-serif;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  font: var(--body);
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
+
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; text-align: inherit; user-select: none; -webkit-user-select: none; }
+button:disabled { cursor: default; }

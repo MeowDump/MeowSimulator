@@ -96,7 +96,8 @@ Ta *teesim_km_init(const uint8_t *keybox_ptr, size_t keybox_len);
 // 2 StrongBox. verified_boot_state: 0 Verified, 1 SelfSigned, 2 Unverified,
 // 3 Failed. attest_version_tee/strongbox are the harvested KeyMint HAL versions
 // (attestationVersion; 100/200/300/400) reported by keys attested at each level.
-// `ids` may be NULL. Returns null on failure (e.g. a bad keybox).
+// `ids` may be NULL. `own_ids` are the phone's own ids (NULL if unknown): a request for those is
+// attested with `ids`. Returns null on failure (e.g. a bad keybox).
 Ta *teesim_km_init_ex(const uint8_t *keybox_ptr, size_t keybox_len,
                       int32_t security_level, uint32_t os_version,
                       uint32_t os_patchlevel, uint32_t vendor_patchlevel,
@@ -104,7 +105,7 @@ Ta *teesim_km_init_ex(const uint8_t *keybox_ptr, size_t keybox_len,
                       size_t vb_key_len, const uint8_t *vb_hash, size_t vb_hash_len,
                       bool device_locked, int32_t verified_boot_state,
                       int32_t attest_version_tee, int32_t attest_version_strongbox,
-                      const TsDeviceIds *ids);
+                      const TsDeviceIds *ids, const TsDeviceIds *own_ids);
 void teesim_km_destroy(Ta *handle);
 bool teesim_km_is_marked(const uint8_t *blob_ptr, size_t blob_len);
 

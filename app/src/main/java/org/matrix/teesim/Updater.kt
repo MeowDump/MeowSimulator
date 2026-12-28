@@ -36,7 +36,7 @@ object Updater {
     }
 
     /**
-     * The installed module's version name, e.g. "v4.0 (17-abc1234-debug)", from its module.prop.
+     * The installed module's version name, e.g. "v5 (17-abc1234-debug)", from its module.prop.
      */
     fun currentVersion(): String {
         for (p in
@@ -196,8 +196,8 @@ object Updater {
                         .put("ok", true)
                         .put(
                             "message",
-                            if (hot) "Installed — applying now, no reboot needed."
-                            else "Installed — reboot to apply.",
+                            if (hot) "Installed and applying now, no reboot needed."
+                            else "Installed, reboot to apply.",
                         )
                 }
                 last = "${cmd[0]}: ${out.trim()}"

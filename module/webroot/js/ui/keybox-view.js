@@ -19,47 +19,43 @@
 //   state   = { name, data }   the /keybox/inspect response to pretty-print
 //   actions = { close() }
 
-import { el, clear } from "./dom.js";
-
-const MATERIAL_PATHS = {
-  key: "M7 14a5 5 0 1 1 4.9-6H22v4h-2v3h-3v-3h-5.1A5 5 0 0 1 7 14zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
-  inventory: "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 7h10v2H7zm0 4h10v2H7zm0 4h6v2H7z",
-  upload: "M19 20H5v-2h14v2zM13 16h-2V8H6l6-6 6 6h-5v8z",
-};
-
-function materialIcon(name, size = 24) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("fill", "currentColor");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", MATERIAL_PATHS[name] || MATERIAL_PATHS.key);
-  svg.appendChild(path);
-  return svg;
-}
+import { el, clear, iconButton } from "./dom.js";
+import { icon } from "./icons.js";
+import { fold, transition, unfold } from "./motion.js";
+import { badge } from "./shapes.js";
 
 let keyboxesExpanded = false;
 export function keyboxesAreExpanded() { return keyboxesExpanded; }
 
 export function renderKeyboxes(mount, state, actions) {
+  transition(mount, () => drawKeyboxes(mount, state, actions));
+}
+
+function drawKeyboxes(mount, state, actions) {
   clear(mount);
   const { files = [], validity = {}, validityLoading = false } = state;
   const card = el("section", { class: "card kb-card" });
   const toggle = el("button", {
     class: "kb-card-toggle", type: "button",
     "aria-expanded": keyboxesExpanded ? "true" : "false",
-    onclick: () => {
+    onclick: async () => {
+      if (keyboxesExpanded) {
+        toggle.setAttribute("aria-expanded", "false");
+        await fold(mount.querySelector(".kb-fold"));
+      }
       keyboxesExpanded = !keyboxesExpanded;
       renderKeyboxes(mount, state, actions);
-      if (keyboxesExpanded && actions.onExpand) actions.onExpand();
+      if (!keyboxesExpanded) return;
+      await unfold(mount.querySelector(".kb-fold"));
+      if (actions.onExpand) actions.onExpand();
     },
   }, [
-    el("span", { class: "kb-card-title", text: "Keyboxes" }),
-    el("span", { class: "kb-card-meta muted small", text: files.length + (files.length === 1 ? " keybox" : " keyboxes") }),
-    el("span", { class: "kb-card-chevron", "aria-hidden": "true" }),
+    badge({ icon: "keybox" }, { tone: "blue" }),
+    el("span", { class: "kb-card-copy" }, [
+      el("span", { class: "kb-card-title", text: "Keyboxes" }),
+      el("span", { class: "kb-card-meta muted small", text: files.length + (files.length === 1 ? " keybox" : " keyboxes") }),
+    ]),
+    el("span", { class: "chevron-down", "aria-hidden": "true" }),
   ]);
   const head = el("div", { class: "kb-card-head" }, [
     toggle,
@@ -68,19 +64,20 @@ export function renderKeyboxes(mount, state, actions) {
   card.appendChild(head);
 
   if (keyboxesExpanded) {
+    const body = el("div", { class: "kb-fold" });
+    card.appendChild(body);
     if (!files.length) {
-      card.appendChild(el("div", { class: "kb-empty-inline" }, [
+      body.appendChild(el("div", { class: "kb-empty-inline" }, [
         el("strong", { text: "No keyboxes yet" }),
         el("span", { class: "muted small", text: "Import an XML keybox to inspect and manage it here." }),
       ]));
     } else {
-      const list = el("ul", { class: "kb-list kb-list-modern" });
+      const list = el("ul", { class: "kb-list" });
       for (const name of files) {
-        list.appendChild(el("li", { class: "kb-row kb-row-modern" }, [
-          el("button", { class: "kb-name kb-name-modern", type: "button", title: "Inspect " + name, onclick: () => actions.inspect(name) }, [
-            el("span", { class: "kb-file-icon", "aria-hidden": "true" }, [materialIcon("key", 19)]),
+        list.appendChild(el("li", { class: "kb-row", "data-key": "kb:" + name, "data-flip": "" }, [
+          el("button", { class: "kb-name", type: "button", "data-key": "inspect:" + name, title: "Inspect " + name, onclick: () => actions.inspect(name) }, [
             el("span", { class: "kb-file-info" }, [
-              el("span", { class: "kb-file", text: name }),
+              el("span", { class: "kb-file" }, name),
               (() => {
                 const result = validity[name] || null;
                 const status = result ? result.status : (validityLoading ? "checking" : "unchecked");
@@ -90,12 +87,12 @@ export function renderKeyboxes(mount, state, actions) {
             ]),
           ]),
           el("div", { class: "keybtns kb-actions" }, [
-            el("button", { class: "btn small ghost", type: "button", text: "Rename", onclick: () => actions.rename(name) }),
-            el("button", { class: "btn small danger ghost", type: "button", text: "Delete", onclick: () => actions.delete(name) }),
+            iconButton("edit", "Rename", () => actions.rename(name)),
+            iconButton("delete", "Delete", () => actions.delete(name), { cls: "danger" }),
           ]),
         ]));
       }
-      card.appendChild(list);
+      body.appendChild(list);
     }
   }
   mount.appendChild(card);
@@ -129,7 +126,7 @@ export function renderKeyboxImport(state, actions) {
     el("div", { class: "field" }, [
       el("span", { class: "field-label", text: "Keybox file" }),
       el("div", { class: "file-picker" }, [
-        el("span", { class: "file-picker-mark", "aria-hidden": "true" }, [materialIcon("upload", 20)]),
+        el("span", { class: "file-picker-mark", "aria-hidden": "true" }, [icon("upload")]),
         el("span", { class: "file-picker-copy" }, [
           el("strong", { text: importContent ? "File selected" : "Choose XML file" }),
           el("span", { class: "muted small", text: importContent ? importName || "Ready to import" : "Choose an XML keybox from your device" }),
@@ -212,7 +209,7 @@ function fileHead(name, data) {
         ])
       : null,
     data.revocationListAvailable === false
-      ? el("div", { class: "kbi-file-sub warn-text", text: "Google's revocation list could not be fetched — revocation below is unchecked." })
+      ? el("div", { class: "kbi-file-sub warn-text", text: "Google's revocation list could not be fetched, so revocation below is unchecked." })
       : null,
   ]);
 }
@@ -236,7 +233,7 @@ function verdictCard(k) {
   const pk = k.privateKey;
   return el("div", { class: "card kbi-head kbi-head--" + v.tier }, [
     el("div", { class: "kbi-verdict" }, [
-      el("span", { class: "kbi-verdict-icon", "aria-hidden": "true", text: v.icon }),
+      badge({ icon: v.icon }, { name: "cookie12", cls: "kbi-verdict-icon" }),
       el("div", { class: "kbi-verdict-text" }, [
         el("div", { class: "kbi-verdict-title", text: v.title }),
         el("div", { class: "kbi-verdict-sub", text: v.sub }),
@@ -324,7 +321,7 @@ function chainNode(c, i, total) {
     ]),
     el("div", {
       class: "kbi-cert-meta" + (c.expired || c.notYetValid ? " warn-text" : ""),
-      text: fmtDate(c.notBefore) + " → " + fmtDate(c.notAfter),
+      text: "\u2066" + fmtDate(c.notBefore) + " → " + fmtDate(c.notAfter) + "\u2069",
     }),
     foldable("details", () => certDetail(c)),
   ]);
@@ -344,18 +341,18 @@ function linkNote(c, i, total) {
   const top = i === total - 1;
   if (c.signatureValid === true) {
     return el("div", { class: "kbi-link kbi-link--ok" }, [
-      el("span", { class: "kbi-link-mark", "aria-hidden": "true", text: "✓" }),
+      icon("check"),
       el("span", { text: top ? "self-signed, signature verifies" : "signature verifies against #" + (i + 2) }),
     ]);
   }
   if (c.signatureValid === false) {
     return el("div", { class: "kbi-link kbi-link--bad" }, [
-      el("span", { class: "kbi-link-mark", "aria-hidden": "true", text: "✕" }),
+      icon("close"),
       el("span", { text: top ? "self-signed, signature does not verify" : "signature does not verify against #" + (i + 2) }),
     ]);
   }
   return el("div", { class: "kbi-link" }, [
-    el("span", { class: "kbi-link-mark", "aria-hidden": "true", text: "·" }),
+    icon("question"),
     el("span", { text: top ? "the certificate that signed this one is not in this file"
       : "#" + (i + 2) + " could not be read, so this signature is not checked" }),
   ]);
@@ -370,8 +367,8 @@ function certDetail(c) {
     kv("issuer", c.issuer),
     kv("serial", c.serial),
     c.revoked ? kv("revocation", (c.revocationStatus || "REVOKED") + (c.revocationReason ? " · " + c.revocationReason : "")) : null,
-    c.revocationChecked === false ? kv("revocation", "not checked — the list could not be fetched") : null,
-    kv("valid", fmtDate(c.notBefore) + "  →  " + fmtDate(c.notAfter)),
+    c.revocationChecked === false ? kv("revocation", "not checked, the list could not be fetched") : null,
+    kv("valid", "\u2066" + fmtDate(c.notBefore) + "  →  " + fmtDate(c.notAfter) + "\u2069"),
     kv("signature algorithm", c.sigAlg),
     c.curve ? kv("curve", c.curve) : null,
     c.keyUsage ? kv("key usage", c.keyUsage.join(", ")) : null,
@@ -400,20 +397,25 @@ function certDetail(c) {
 // it is held in the DOM rather than pushed through a re-render, which would also cost the page its
 // scroll position on every tap.
 function foldable(label, buildBody) {
-  let built = null;
+  let body = null;
   const wrap = el("div", { class: "kbi-fold" });
   const head = el("button", {
     class: "kbi-fold-head", type: "button", "aria-expanded": "false",
-    onclick: () => {
+    onclick: async () => {
       const open = head.getAttribute("aria-expanded") === "true";
-      if (!open && !built) { built = buildBody(); wrap.appendChild(built); }
       head.setAttribute("aria-expanded", open ? "false" : "true");
-      head.classList.toggle("open", !open);
-      if (built) built.hidden = open;
+      if (open) {
+        await fold(body);
+        if (head.getAttribute("aria-expanded") === "false") body.hidden = true;
+        return;
+      }
+      if (!body) wrap.appendChild(body = el("div", { class: "kbi-fold-body" }, [buildBody()]));
+      body.hidden = false;
+      unfold(body);
     },
   }, [
-    el("span", { class: "kbi-fold-chevron", "aria-hidden": "true" }),
     el("span", { text: label }),
+    el("span", { class: "chevron-down", "aria-hidden": "true" }),
   ]);
   wrap.appendChild(head);
   return wrap;
@@ -447,36 +449,36 @@ function provisioningRows(fields) {
 function verdictOf(k) {
   const unchecked = k.revocationChecked === false;
   if (k.revoked) {
-    return { tier: "bad", icon: "✕", title: "Revoked by Google",
-      sub: "A certificate in this chain is on Google's revocation list — attestations it signs are rejected by Play Integrity." };
+    return { tier: "bad", icon: "close", title: "Revoked by Google",
+      sub: "A certificate in this chain is on Google's revocation list, so attestations it signs are rejected by Play Integrity." };
   }
   if (k.chainVerified === false) {
-    return { tier: "bad", icon: "✕", title: "Chain does not verify",
+    return { tier: "bad", icon: "close", title: "Chain does not verify",
       sub: "A certificate signature in this chain is invalid, so it is not a usable attestation chain." };
   }
   // The chain can be impeccable and still be paired with the wrong private key, in which case every
   // signature made with it fails to verify against the leaf that accompanies it.
   if (k.privateKey && k.privateKey.matchesLeaf === false) {
-    return { tier: "bad", icon: "✕", title: "Private key is not the leaf's",
+    return { tier: "bad", icon: "close", title: "Private key is not the leaf's",
       sub: "The key in this keybox does not belong to the certificate paired with it, so nothing it signs verifies against this chain." };
   }
   // What the simulator itself refuses, at load or at the first signing. A keybox fails as a whole
   // when one of its keys does, so a broken RSA block takes a good EC one down with it.
   const unusable = taRefusal(k);
-  if (unusable) return { tier: "bad", icon: "✕", title: "The simulator cannot use this key", sub: unusable };
+  if (unusable) return { tier: "bad", icon: "close", title: "The simulator cannot use this key", sub: unusable };
   const revNote = unchecked ? " · revocation list unavailable" : " · not revoked";
   switch (k.rootAuthority) {
     case "google":
-      return { tier: "good", icon: "✓", title: "Signed by Google",
+      return { tier: "good", icon: "check", title: "Signed by Google",
         sub: "Roots in the Google Hardware Attestation key" + revNote + "." };
     case "knox":
-      return { tier: "good", icon: "✓", title: "Samsung Knox root",
+      return { tier: "good", icon: "check", title: "Samsung Knox root",
         sub: "Roots in a Samsung Knox attestation key" + revNote + "." };
     case "aosp":
-      return { tier: "warn", icon: "!", title: "AOSP software root",
-        sub: "Rooted in the AOSP software test key — not a hardware-backed keybox; fails hardware attestation." };
+      return { tier: "warn", icon: "alert", title: "AOSP software root",
+        sub: "Rooted in the AOSP software test key, not a hardware-backed keybox, so it fails hardware attestation." };
     default:
-      return { tier: "warn", icon: "?", title: "Unknown root",
+      return { tier: "warn", icon: "question", title: "Unknown root",
         sub: "Chain does not root in a recognized attestation authority" + (unchecked ? " · revocation list unavailable" : "") + "." };
   }
 }
@@ -518,13 +520,13 @@ function roleOf(c) {
 function kv(label, value) {
   return el("div", { class: "kv kv-stack" }, [
     el("span", { class: "kv-label", text: label }),
-    el("span", { class: "mono kv-hex", text: value == null || value === "" ? "—" : String(value) }),
+    el("span", { class: "mono kv-hex", text: value == null || value === "" ? "Unknown" : String(value) }),
   ]);
 }
 
 function fmtDate(ms) {
   const n = Number(ms);
   // Only a missing value is a dash: a date before 1970 is a negative time, not an absent one.
-  if (ms == null || ms === "" || !Number.isFinite(n)) return "—";
+  if (ms == null || ms === "" || !Number.isFinite(n)) return "Unknown";
   try { return new Date(n).toISOString().slice(0, 10); } catch { return String(ms); }
 }

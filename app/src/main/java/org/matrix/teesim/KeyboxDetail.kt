@@ -433,7 +433,7 @@ object KeyboxDetail {
 
     private fun value(v: Any?): String =
         when (v) {
-            null -> "—"
+            null -> "none"
             is ByteArray -> hex(v, 16)
             is Map<*, *> -> "${v.size} field(s)"
             is List<*> -> v.joinToString(", ") { value(it) }

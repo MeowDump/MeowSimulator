@@ -76,14 +76,16 @@ HOT_MARKER=$DATA/hotinstall.pending
 # and records its owner in the same step — a lock file written after the fact has a window where it
 # is held by nobody, which is the whole bug this closes.
 LOCK=$DATA/stage.lock
-# The three waits a stage can spend, in seconds: on another stage finishing, on the previous daemon
-# going down, and on the new one getting the interceptor into the keystore daemon. Their sum, plus
+# The four waits a stage can spend, in seconds: on another stage finishing, on the previous daemon
+# going down, on a keystore daemon restarted to drop another module's hook, and on the new one
+# getting the interceptor into the keystore daemon. Their sum, plus
 # the moment start_daemon waits for the new loop to record itself, is what a hot install costs in
 # the worst case. They are kept under the 30 seconds ksud waits for that stage, with room for the
 # checks between them: ksud kills nothing when they run out, but the install log ends there, before
 # the verdict.
 LOCK_TIMEOUT=5
 STOP_TIMEOUT=8
+RESTART_TIMEOUT=3
 ARM_TIMEOUT=12
 # The grace a self-update gets before the old daemon is stopped: it is the process that asked for
 # the install, and it still owes the WebUI a reply over the admin socket.
@@ -507,6 +509,22 @@ restart_keystore() {
   return 1
 }
 
+# Drops a hook another module left in the keystore daemon. It outlives the process that put it
+# there, and ours loaded beside it would hook the same calls twice. A library mapped from /data/adb
+# that is not ours is one: the system maps nothing from there. Run with our own daemon stopped, or
+# it would inject the fresh process before this stage is done with it.
+drop_foreign_hook() {
+  foreign_pid=$(keystore_pid) || return 0
+  grep ' /data/adb/' /proc/"$foreign_pid"/maps 2>/dev/null | grep -qv libteesim_ || return 0
+  say "another module's hook is loaded in the keystore daemon"
+  restart_keystore || return 0
+  foreign_i=0
+  while [ "$foreign_i" -lt "$RESTART_TIMEOUT" ] && [ -d /proc/"$foreign_pid" ]; do
+    sleep 1
+    foreign_i=$((foreign_i + 1))
+  done
+}
+
 # Waits for the interceptor to reach the keystore daemon and reports the verdict. $1, when given,
 # is a keystore pid that was ALREADY carrying one before the daemon started: a map that still shows
 # that same process proves nothing, so it is waited out until either a new process appears (the
@@ -524,7 +542,7 @@ report_arm() {
       ino=$(mapped_interceptor_inode "$pid")
       if [ $? = 2 ]; then
         say "armed; the keystore daemon's maps cannot be read here, so this cannot confirm the"
-        say "interceptor reached it — the WebUI and the daemon's log can"
+        say "interceptor reached it, but the WebUI and the daemon's log can"
         return 0
       fi
       # A daemon has to be up for any of this to be its doing, and until one is there is nothing
@@ -609,6 +627,7 @@ stage_late_load() {
   apply_policy
   prepare_data_dir
   stop_daemon && say "stopped the previous daemon"
+  drop_foreign_hook
   start_daemon
   say "daemon started on a running system"
   report_arm "$stale"
@@ -650,6 +669,7 @@ stage_hotinstall() {
   fi
 
   stop_daemon && say "stopped the previous daemon"
+  drop_foreign_hook
   start_daemon
   say "the new daemon is running"
   report_arm "$stale"
@@ -660,6 +680,7 @@ stage_hotinstall() {
 stage_swap() {
   sleep "$SELF_UPDATE_GRACE"
   stop_daemon
+  drop_foreign_hook
   start_daemon
 }
 

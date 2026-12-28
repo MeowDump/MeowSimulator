@@ -1,6 +1,5 @@
 package org.matrix.teesim
 
-import java.io.File
 import org.json.JSONObject
 
 /**
@@ -102,13 +101,7 @@ object RkpStore {
         try {
             val o = JSONObject()
             for ((k, v) in intents) o.put(k, v)
-            val f = Const.rkpFile
-            val tmp = File(f.parentFile, "${f.name}.tmp")
-            tmp.writeText(o.toString(2) + "\n")
-            if (!tmp.renameTo(f)) {
-                f.writeText(o.toString(2) + "\n")
-                tmp.delete()
-            }
+            Const.rkpFile.replaceText(o.toString(2) + "\n")
         } catch (e: Exception) {
             SystemLogger.warning(
                 "RkpStore: cannot persist rkp.json; intent may not survive a reboot",

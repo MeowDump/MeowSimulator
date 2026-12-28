@@ -23,11 +23,14 @@
 //               - filter          "user" | "system" (User is default)
 //               - userFilter      an Android user id to show alone, or null for every user
 //               - sort            "freq" | "recent" | "name" | "install"
+//               - picked          a Set of primary entries while several apps are being picked to
+//                                 move together (entered by holding a row), else null
 //               - iconUrl         fn(pkg, userId) -> a daemon /icon URL string, or null before the
 //                                 admin token is in hand; the row <img> falls back to a letter-avatar
 //     actions { onClose (leave — asks to keep changes if any), onDone (commit + leave),
 //               onToggleApp(entry), onSetSearch(text), onSearchSubmit(),
-//               onSetFilter(id), onSetUserFilter(id|null), onOpenSort(), onClearUsage() }
+//               onSetFilter(id), onSetUserFilter(id|null), onOpenSort(), onClearUsage(),
+//               onPick(entry), onPickAll(entries), onPickEnd(), onPickMove() }
 //
 // One app installed in several Android users is several rows — its work-profile copy runs under its
 // own uid and is a separate caller to keystore, so it is targeted separately. A row therefore
@@ -37,7 +40,12 @@
 // uid: token — uid tokens are advanced and only ever added/removed manually, or removed from
 // the folded "In scope" section here. Required Google components are pinned by the controller.
 
-import { el, clear, svgIcon, ICON_SEARCH, ICON_SORT } from "./dom.js";
+import { el, clear, iconButton } from "./dom.js";
+import { icon } from "./icons.js";
+import { onLongPress } from "./long-press.js";
+import { transition } from "./motion.js";
+import { badge, loader, monogram } from "./shapes.js";
+import { t } from "./i18n.js";
 import { UID_RE, entryToken, splitEntry } from "../domain/schema.js";
 
 const SEARCH_ID = "scope-search-input";
@@ -53,28 +61,23 @@ const FILTERS = [
   { id: "system", label: "System" },
 ];
 
-// A stable, pleasant avatar colour from any string: a tiny rolling hash into a hue, with fixed
-// saturation/lightness so white avatar text always reads. This is the one place a literal colour
-// is computed (an hsl()) rather than read from a token — an avatar tint is inherently per-item
-// and cannot come from the small theme palette.
-function hashColor(str) {
-  let h = 0;
-  const s = String(str || "");
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return `hsl(${h % 360} 52% 42%)`;
-}
-
-// The avatar glyph: first letter of the label (or package, or "?"), uppercased.
-function avatarLetter(label, pkg) {
-  const src = (label && label.trim()) || pkg || "?";
-  const ch = src.trim().charAt(0);
-  return /[a-z0-9]/i.test(ch) ? ch.toUpperCase() : "#";
-}
-
 // The apps[] entries that would select this row — one per package it groups, each naming the row's
 // Android user. The first is the primary: what a plain tap adds.
 function rowEntries(row) {
   return (row.packages || []).map((p) => entryToken(p, row.userId || 0));
+}
+
+// The entry a tap on this row adds, which also names the row.
+export function primaryEntry(row) {
+  return rowEntries(row)[0] || "uid:" + row.uid;
+}
+
+export function entriesSelecting(row) {
+  return rowEntries(row).concat("uid:" + row.uid);
+}
+
+function requiredPackageOf(row) {
+  return (row.packages || []).find((pkg) => REQUIRED_SCOPE_PACKAGES.has(pkg));
 }
 
 // The user a row belongs to, as the picker shows it. `users` is the daemon's list; an id missing
@@ -86,6 +89,16 @@ function userOf(row, users) {
 }
 
 export function renderScope(host, state, actions) {
+  if (!host._holds) {
+    host._holds = true;
+    onLongPress(host, ".scope-row:not(:disabled)", (row) => actions.onPick(row.dataset.key.slice(4)));
+  }
+  transition(host, () => drawScope(host, state, actions));
+}
+
+function drawScope(host, state, actions) {
+  const pinned = host.querySelector(".scope-pinned");
+  const pinnedOpen = !!(pinned && pinned.open);
   const focus = captureFocus(host);
   clear(host);
 
@@ -93,7 +106,7 @@ export function renderScope(host, state, actions) {
     profileName, apps = [], packages = null, claimedByOther = new Map(),
     firstAppUid = 10000, search = "", filter = "user", userFilter = null, sort = "freq",
     loading = false, error = null,
-    requiredOwners = new Map(),
+    requiredOwners = new Map(), picked = null,
   } = state;
   const iconUrl = typeof state.iconUrl === "function" ? state.iconUrl : () => null;
   const sortName = ({ freq: "Frequency", recent: "Recently used", name: "Name", install: "Install time" })[sort] || "Frequency";
@@ -103,7 +116,12 @@ export function renderScope(host, state, actions) {
 
   const appsSet = new Set(apps);
   // ---- header ----------------------------------------------------------
-  host.appendChild(el("div", { class: "drill-head scope-head" }, [
+  const pickAll = () => actions.onPickAll(rows.filter((row) => !requiredPackageOf(row)).map(primaryEntry));
+  host.appendChild(picked ? el("div", { class: "drill-head scope-head is-picking" }, [
+    iconButton("close", "Cancel", () => actions.onPickEnd()),
+    el("h1", { class: "drill-title", text: picked.size + " selected", tabindex: "-1" }),
+    iconButton("selectAll", "Select every app shown", pickAll, { cls: "scope-pick-all" }),
+  ]) : el("div", { class: "drill-head scope-head" }, [
     el("button", { class: "iconbtn", type: "button", "aria-label": "Back to profile", onclick: () => actions.onClose() }, [
       el("span", { class: "chevron-left", "aria-hidden": "true" }),
     ]),
@@ -126,12 +144,12 @@ export function renderScope(host, state, actions) {
   body.appendChild(el("div", { class: "scope-search" }, [
     el("div", { class: "scope-search-field" }, [
       el("span", { class: "scope-search-mark", "aria-hidden": "true" }, [
-        svgIcon(ICON_SEARCH, { size: 18 }),
+        icon("search"),
       ]),
       searchInput,
-      search ? el("button", { type: "button", class: "scope-clear-btn", "aria-label": "Clear search", title: "Clear search", onclick: () => { actions.onSetSearch(""); actions.onSearchSubmit(); } }, "×") : null,
-      el("button", { type: "button", class: "scope-sort-btn", "aria-label": "Sort apps: " + sortName, title: "Sort by " + sortName, onclick: () => actions.onOpenSort() }, [
-        svgIcon(ICON_SORT, { size: 18 }),
+      search ? el("button", { type: "button", class: "scope-clear-btn iconbtn", "aria-label": "Clear search", title: "Clear search", onclick: () => { actions.onSetSearch(""); actions.onSearchSubmit(); } }, [icon("close")]) : null,
+      el("button", { type: "button", class: "scope-sort-btn iconbtn", "aria-label": "Sort apps: " + sortName, title: "Sort by " + sortName, onclick: () => actions.onOpenSort() }, [
+        icon("sort"),
       ]),
     ]),
   ]));
@@ -150,7 +168,7 @@ export function renderScope(host, state, actions) {
   // ---- group filter: full-width segmented, each seg spanning evenly -----
   body.appendChild(el("div", { class: "segmented scope-filters" },
     FILTERS.map((f) => el("button", {
-      type: "button", class: "seg" + (filter === f.id ? " on" : ""),
+      "data-key": "filter:" + f.id, type: "button", class: "seg" + (filter === f.id ? " on" : ""),
       "aria-pressed": filter === f.id ? "true" : "false",
       onclick: () => actions.onSetFilter(f.id),
     }, [
@@ -166,17 +184,18 @@ export function renderScope(host, state, actions) {
       users.map((u) => ({ id: u.id, label: u.name })));
     body.appendChild(el("div", { class: "segmented scope-users" },
       segs.map((s) => el("button", {
-        type: "button", class: "seg" + (userFilter === s.id ? " on" : ""),
+        "data-key": "user:" + s.id, type: "button", class: "seg" + (userFilter === s.id ? " on" : ""),
         "aria-pressed": userFilter === s.id ? "true" : "false",
         title: s.id == null ? "Show apps from every Android user" : "Show only user " + s.id,
         onclick: () => actions.onSetUserFilter(s.id),
-      }, s.label))));
+        text: s.label,
+      }))));
   }
 
   // ---- loading / error short-circuits ---------------------------------
   if (loading) {
     body.appendChild(el("div", { class: "scope-status" }, [
-      el("span", { class: "spinner" }), el("span", { class: "muted", text: "Reading installed apps…" }),
+      loader(), el("span", { class: "muted", text: "Reading installed apps…" }),
     ]));
   } else if (error) {
     body.appendChild(el("div", { class: "banner error" }, [
@@ -217,10 +236,11 @@ export function renderScope(host, state, actions) {
   }) : [];
   if (orphans.length) {
     const disclosure = el("details", { class: "scope-pinned" });
+    disclosure.open = pinnedOpen;
     disclosure.appendChild(el("summary", { class: "scope-pinned-summary" }, [
       el("span", { text: "In scope" }),
       el("span", { class: "scope-pinned-count", text: String(orphans.length) }),
-      el("span", { class: "scope-pinned-chevron", "aria-hidden": "true" }),
+      el("span", { class: "chevron-down", "aria-hidden": "true" }),
     ]));
     disclosure.appendChild(el("div", { class: "scope-pinned-list" }, orphans.map((entry) => {
       const isUid = UID_RE.test(entry);
@@ -250,14 +270,14 @@ export function renderScope(host, state, actions) {
     const orphansShown = !q && orphans.length > 0;
     if (!rows.length && !orphansShown) {
       body.appendChild(el("div", { class: "card empty scope-empty" }, [
-        el("span", { class: "scope-empty-mark", "aria-hidden": "true", text: q ? "⌕" : "□" }),
+        badge({ icon: q ? "search" : "apps" }, { name: "cookie12", cls: "empty-badge" }),
         el("p", { class: "muted", text: emptyText(filter, installed.length, q) }),
         q ? el("button", { type: "button", class: "btn ghost", text: "Clear search", onclick: () => { actions.onSetSearch(""); actions.onSearchSubmit(); } }) : null,
       ]));
     } else if (rows.length) {
       const list = el("div", { class: "scope-list" });
       body.appendChild(list);
-      deferredRows = { list, rows, context: { appsSet, claimedByOther, firstAppUid, iconUrl, requiredOwners, profileName, users, showUser: users.length > 1 }, actions };
+      deferredRows = { list, rows, context: { appsSet, claimedByOther, firstAppUid, iconUrl, requiredOwners, profileName, users, showUser: users.length > 1, picked }, actions };
     }
   }
 
@@ -265,7 +285,10 @@ export function renderScope(host, state, actions) {
   if (deferredRows) appendRowsInFrames(deferredRows.list, deferredRows.rows, deferredRows.context, deferredRows.actions);
 
   // ---- footer: live count + Done --------------------------------------
-  host.appendChild(el("div", { class: "drill-foot" }, [
+  host.appendChild(picked ? el("div", { class: "drill-foot" }, [
+    el("span", { class: "muted small", text: "Move these apps to another profile" }),
+    el("button", { class: "btn primary", type: "button", text: "Move", disabled: !picked.size, onclick: () => actions.onPickMove() }),
+  ]) : el("div", { class: "drill-foot" }, [
     el("span", { class: "status" }, [
       el("span", { class: "dot ok" }),
       el("span", { class: "muted small", text: apps.length + " selected" }),
@@ -358,17 +381,17 @@ function byLabel(a, b) {
 function scopeRow(row, ctx, actions) {
   const {
     appsSet, claimedByOther, firstAppUid, iconUrl, requiredOwners = new Map(), profileName,
-    users = [], showUser = false,
+    users = [], showUser = false, picked = null,
   } = ctx;
   const pkgs = (row.packages || []).slice();
   const entries = rowEntries(row);
-  const primary = entries[0] || ("uid:" + row.uid);
+  const primary = primaryEntry(row);
   const label = row.label || "Unnamed app";
   const user = userOf(row, users);
 
   const selectedByPkg = entries.find((e) => appsSet.has(e));
   const selectedByUid = appsSet.has("uid:" + row.uid);
-  const requiredPackage = pkgs.find((pkg) => REQUIRED_SCOPE_PACKAGES.has(pkg));
+  const requiredPackage = requiredPackageOf(row);
   const required = !!requiredPackage;
   const requiredOwner = requiredPackage ? requiredOwners.get(requiredPackage) : null;
   const requiredHere = required && requiredOwner === profileName;
@@ -393,30 +416,33 @@ function scopeRow(row, ctx, actions) {
       text: user.name,
     }));
   if (lowUid) pills.push(el("span", { class: "pill warn scope-pill", text: "system uid" }));
+  if (picked && selected && !required) pills.push(el("span", { class: "chip small scope-claimed", text: "in " + profileName }));
   if (claimedBy) pills.push(el("span", { class: "chip small scope-claimed", text: "in " + claimedBy }));
   if (required) pills.push(el("span", { class: "pill scope-required-pill", text: requiredOwner && requiredOwner !== profileName ? "Required · " + requiredOwner : "Required" }));
   if (row.recent) pills.push(el("span", { class: "scope-recent-dot", title: "Requested a key since boot", "aria-label": "recent" }));
   if (row.freq > 0) pills.push(el("span", { class: "scope-freq", title: row.freq + " key requests recorded", text: fmtFreq(row.freq) }));
 
-  const cls = "scope-row" + (selected ? " selected" : "") + (claimedBy ? " claimed" : "");
+  const marked = picked ? picked.has(primary) : selected;
+  const inert = !!claimedBy && !picked;
+  const cls = "scope-row" + (marked ? " selected" : "") + (inert ? " claimed" : "");
 
   const title = claimedBy ? "Already targeted by profile " + claimedBy : label;
 
   return el("button", {
-    type: "button", class: cls + (requiredHere ? " required" : ""), disabled: !!claimedBy || required,
-    "aria-pressed": selected ? "true" : "false",
+    "data-key": "app:" + primary, "data-flip": "", type: "button", class: cls + (requiredHere ? " required" : ""), disabled: required, "aria-disabled": inert ? "true" : null,
+    "aria-pressed": marked ? "true" : "false",
     "aria-label": label + (required ? (requiredOwner && requiredOwner !== profileName ? ", required in " + requiredOwner : ", required") : selected ? ", selected" : claimedBy ? ", assigned to " + claimedBy : ", not selected"),
     title,
-    onclick: claimedBy ? null : () => actions.onToggleApp(toggleEntry),
+    onclick: inert ? null : () => (picked ? actions.onPick(primary) : actions.onToggleApp(toggleEntry)),
   }, [
     iconEl(row, pkgs[0] || primary, label, iconUrl),
     el("span", { class: "scope-meta" }, [
       el("span", { class: "scope-label" }, [
-        el("span", { class: "scope-name", text: label || "Unnamed app" }),
+        el("span", { class: "scope-name" }, row.label || t("Unnamed app")),
         ...pills,
       ]),
     ]),
-    el("span", { class: "scope-check" + (selected ? " on" : ""), "aria-hidden": "true" }),
+    el("span", { class: "scope-check", "aria-hidden": "true" }),
   ]);
 }
 
@@ -458,13 +484,17 @@ const iconObserver =
 
 // The lazy app icon: a letter-avatar shows immediately (before, and instead of a missing/failed
 // icon); the real icon is fetched as a data: URL when the row scrolls into view and swapped in.
-const iconCache = new Map();
+const iconCache = new Map(); // "userId:package" -> { url, at }
+const ICON_FRESH_MS = 864e5;
+
+export function primeIcons(icons) {
+  for (const [key, icon] of icons) if (!iconCache.has(key)) iconCache.set(key, icon);
+}
+
 const iconPending = new Map();
 function iconEl(row, primary, label, iconUrl) {
   const wrap = el("span", { class: "scope-ico", "aria-hidden": "true" });
-  const avatar = () => el("span", {
-    class: "scope-avatar", style: "background:" + hashColor(label + "/" + row.uid), text: avatarLetter(row.label, primary),
-  });
+  const avatar = () => monogram(row.label || primary);
   wrap.appendChild(avatar());
   const pkg = (row.packages || [])[0];
   if (!pkg) return wrap;
@@ -476,23 +506,25 @@ function iconEl(row, primary, label, iconUrl) {
   const paint = (url) => {
     if (!url) return;
     const img = el("img", {
-      class: "scope-ico-img", decoding: "async", alt: "", src: url,
+      class: "scope-ico-img" + (loaded ? " fresh" : ""), decoding: loaded ? "async" : "sync", alt: "", src: url,
       onerror: () => { if (img.parentNode) img.replaceWith(avatar()); },
     });
     const cur = wrap.firstChild;
     if (cur) cur.replaceWith(img); else wrap.appendChild(img);
   };
+  const known = iconCache.get(cacheKey);
+  if (known) paint(known.url);
+  if (known && Date.now() - known.at < ICON_FRESH_MS) return wrap;
   const load = () => {
     if (loaded) return;
     loaded = true;
-    if (iconCache.has(cacheKey)) { paint(iconCache.get(cacheKey)); return; }
     let pending = iconPending.get(cacheKey);
     if (!pending) {
       pending = new Promise((resolve) => {
         queueIconLoad(async () => {
           try {
             const url = await iconUrl(pkg, userId);
-            if (url) iconCache.set(cacheKey, url);
+            if (url) iconCache.set(cacheKey, { url, at: Date.now() });
             resolve(url || null);
           } catch (_) { resolve(null); }
         });
@@ -500,7 +532,7 @@ function iconEl(row, primary, label, iconUrl) {
       iconPending.set(cacheKey, pending);
       pending.finally(() => iconPending.delete(cacheKey));
     }
-    pending.then(paint);
+    pending.then((url) => { if (!known || url !== known.url) paint(url); });
   };
   wrap._loadIcon = load;
   if (iconObserver) iconObserver.observe(wrap);

@@ -18,6 +18,7 @@ mod attest;
 pub mod capi;
 mod device;
 pub mod ffi;
+mod ids;
 mod ops;
 mod resign;
 
@@ -109,6 +110,8 @@ pub struct Ta {
     /// overwrites the matching ID tags a real leaf carries (when the app requested ID attestation)
     /// with these, so a patched record vouches the profile's identity, never the device's real one.
     attestation_ids: Option<AttestationIdInfo>,
+    /// The phone's own device ids, which apps ask for whatever the profile says (see `ids`).
+    own_ids: Option<AttestationIdInfo>,
 }
 
 /// Everything beyond the crypto backend that shapes a profile's attestation
@@ -146,6 +149,8 @@ pub struct TaConfig<'a> {
     pub attest_version_strongbox: i32,
     /// Device-ID values to vouch for, or `None` to decline ID attestation.
     pub attestation_ids: Option<AttestationIdInfo>,
+    /// The phone's own device ids, or `None` when they are not known.
+    pub own_ids: Option<AttestationIdInfo>,
 }
 
 impl<'a> TaConfig<'a> {
@@ -167,6 +172,7 @@ impl<'a> TaConfig<'a> {
             attest_version_tee: 400,
             attest_version_strongbox: 400,
             attestation_ids: None,
+            own_ids: None,
         }
     }
 }
@@ -298,6 +304,7 @@ impl Ta {
             vendor_patchlevel: cfg.vendor_patchlevel,
             boot_patchlevel: cfg.boot_patchlevel,
             attestation_ids,
+            own_ids: cfg.own_ids,
         })
     }
 

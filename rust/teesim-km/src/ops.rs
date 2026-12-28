@@ -63,6 +63,16 @@ impl Ta {
         Rsp::from_cbor_value(resp_value).map_err(|e| local(format!("{e:?}")))
     }
 
+    /// Answer a request for this phone's own device ids with the profile's (see `ids`).
+    fn present_profile_ids(&self, params: &mut [KeyParam]) {
+        if let (Some(own), Some(profile)) = (&self.own_ids, &self.attestation_ids) {
+            let replaced = crate::ids::present_profile_ids(params, own, profile);
+            if replaced > 0 {
+                log::info!("attesting the profile's value for {replaced} device id(s)");
+            }
+        }
+    }
+
     /// generateKey. The returned key blob carries our marker. This TA instance is fixed at one
     /// security level, so the record's `attestationSecurityLevel` and version come from the instance
     /// the request was routed to — no per-request override.
@@ -77,6 +87,7 @@ impl Ta {
             attestation_key.is_some()
         );
         ensure_creation_datetime(&mut key_params);
+        self.present_profile_ids(&mut key_params);
         let resp: Result<GenerateKeyResponse, OpError> =
             self.perform(GenerateKeyRequest { key_params, attestation_key });
         let ret = resp?.ret;
@@ -101,6 +112,7 @@ impl Ta {
             attestation_key.is_some()
         );
         ensure_creation_datetime(&mut key_params);
+        self.present_profile_ids(&mut key_params);
         let resp: Result<ImportKeyResponse, OpError> =
             self.perform(ImportKeyRequest { key_params, key_format, key_data, attestation_key });
         let ret = resp?.ret;

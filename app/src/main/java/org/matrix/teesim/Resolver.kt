@@ -15,7 +15,8 @@ import org.json.JSONObject
  * verifiedBootKey(b64), verifiedBootHash(b64), moduleHash(b64, optional), deviceLocked,
  * verifiedBootState, strongBoxAvailable, attestVersionTee, attestVersionStrongBox profile: id,
  * keyboxB64, mode, securityLevel(int), osVersion, osPatchLevel, vendorPatchLevel, bootPatchLevel,
- * deviceIds{...}, verifiedBootHash(b64, only when it differs from bootInfo's), packages[], uids[].
+ * deviceIds{...}, ownDeviceIds{...}, verifiedBootHash(b64, only when it differs from bootInfo's),
+ * packages[], uids[].
  * packages[] is every explicit package-name entry verbatim (kept even when not installed, since a
  * name-match still fires on a later install); uids[] is the independent effective caller-uid set
  * (resolved packages + raw uid:N tokens + autoIncludeNewApps expansion, never -1). The router
@@ -187,12 +188,18 @@ object Resolver {
         // omitted, which declines it.
         val defaults = ProfileDefaults.of(p.keybox, harvest)
         val ids = JSONObject()
+        val ownIds = JSONObject()
         for (field in ProfileDefaults.FIELDS) {
             if (field == "verifiedBootHash") continue
             val v = ProfileDefaults.effective(p, field, defaults)
             if (v.isNotBlank()) ids.put(field, v)
+            val own = harvest.effective(field)
+            if (own.isNotBlank()) ownIds.put(field, own)
         }
         if (ids.length() > 0) o.put("deviceIds", ids)
+        // This device's own ids are what the framework asks to have attested, whatever the profile
+        // says; the lib answers those with the profile's.
+        if (ownIds.length() > 0) o.put("ownDeviceIds", ownIds)
 
         // The root of trust this profile attests, when it is not the device-wide one in bootInfo: a
         // spoof the profile names, or the hash its keybox states. Attested only: the TA's

@@ -180,6 +180,7 @@ object App {
             Security.addProvider(BouncyCastleProvider())
 
             Packages.init(appContext)
+            Wallpaper.init(appContext)
 
             // Put back any system property a profile overwrote in this same boot before reading
             // the device. A hot install restarts the daemon without rebooting, and the harvest
@@ -622,8 +623,7 @@ object App {
      *
      * This reaches getprop only. android.os.Build was loaded by zygote at boot, so apps keep seeing
      * this device's values there. The framework also fills an id-attestation request's ids from
-     * those, and the TA refuses ids that differ from the profile's, so in generation mode such a
-     * profile fails that request (CANNOT_ATTEST_IDS) whether or not this runs.
+     * those; the lib answers such a request with the profile's ids whether or not this runs.
      */
     private fun applyProfileProps(h: Harvester.Record, chosen: ConfigStore.ProfileConfig?) {
         val saved = PropStore.saved()

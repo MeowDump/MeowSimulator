@@ -1505,8 +1505,7 @@ object Harvester {
 
     private fun persist(r: Record) {
         try {
-            Const.harvestedFile.parentFile?.mkdirs()
-            Const.harvestedFile.writeText(toJson(r).toString(2))
+            Const.harvestedFile.replaceText(toJson(r).toString(2))
         } catch (e: Exception) {
             SystemLogger.error("Harvester: writing harvested.json failed", e)
         }

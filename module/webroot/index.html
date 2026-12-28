@@ -5,22 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<meta name="theme-color" content="#f4eff9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131217" media="(prefers-color-scheme: dark)">
 <title>MeowSimulator</title>
+<link rel="preload" href="fonts/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/material.css">
 </head>
 <body>
 <header class="topbar">
   <span class="topbar-title">MeowSimulator</span>
   <div class="topbar-controls">
     <div class="language-picker" id="language-picker">
-      <button class="language-trigger icon-trigger" id="language-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Language" title="Language">
+      <button class="language-trigger iconbtn" id="language-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Language" title="Language">
         <span id="language-icon" aria-hidden="true"></span>
       </button>
-      <div class="language-menu" id="language-menu" role="listbox" aria-label="Choose language" hidden></div>
+      <div class="language-menu" id="language-menu" role="listbox" data-i18n-label="Choose language" aria-label="Choose language" hidden></div>
     </div>
-    <button class="theme-icon-trigger icon-trigger" id="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false">
+    <button class="theme-icon-trigger iconbtn" id="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false">
       <span id="theme-icon" aria-hidden="true"></span>
     </button>
   </div>
@@ -29,31 +31,31 @@
 <main id="screens">
   <section id="home-screen" class="screen home-screen" aria-label="MeowSimulator">
     <div id="profile-update-slot" class="profile-update-slot" aria-live="polite"></div>
-    <section class="home-section" aria-label="Daemon health">
+    <section class="home-section" data-i18n-label="Daemon health" aria-label="Daemon health">
       <div id="daemon-health-slot" class="feature-slot"></div>
     </section>
-    <section class="home-section" aria-label="Remote Key Provisioning (RKP)">
+    <section class="home-section" data-i18n-label="Remote Key Provisioning (RKP)" aria-label="Remote Key Provisioning (RKP)">
       <div id="rkp-content" class="feature-slot"></div>
     </section>
-    <section class="home-section" aria-label="Profiles">
+    <section class="home-section" data-i18n-label="Profiles" aria-label="Profiles">
       <div id="profile-content" class="feature-slot"></div>
     </section>
-    <section class="home-section" aria-label="Keyboxes">
+    <section class="home-section joined" data-i18n-label="Keyboxes" aria-label="Keyboxes">
       <div id="keyboxes-content" class="feature-slot"></div>
     </section>
-    <section class="home-section" aria-label="Display">
+    <section class="home-section joined" data-i18n-label="Display" aria-label="Display">
       <div id="display-slot" class="feature-slot"></div>
     </section>
-    <section class="home-section" aria-label="Harvest">
+    <section class="home-section joined" data-i18n-label="Harvest" aria-label="Harvest">
       <div id="harvest-slot" class="feature-slot"></div>
     </section>
-    <section class="home-section" aria-label="Config backup and restore">
+    <section class="home-section joined" data-i18n-label="Config backup and restore" aria-label="Config backup and restore">
       <div id="config-backup-slot" class="feature-slot"></div>
     </section>
   </section>
 </main>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

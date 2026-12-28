@@ -54,6 +54,7 @@ typedef struct {
   uint32_t vendor_patchlevel;
   uint32_t boot_patchlevel;
   const TsDeviceIds *ids;  // NULL if the profile provisions no device IDs
+  const TsDeviceIds *own_ids;  // the phone's own, which apps ask for; NULL if not known
   const char *const *packages;  // for keystore2 name-match
   int n_packages;
   // Parallel to packages[]: the Android user each name is confined to (0 is the primary user, 10+ a

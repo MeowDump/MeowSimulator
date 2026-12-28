@@ -1,13 +1,17 @@
 // Framework-free DOM helpers — the leaf of the UI layer. No app logic and no I/O.
-// Its ONE import is ./nav.js (the Back-gesture guard), so every overlay this file
-// opens — dialogs, sheets, drill-in panels — dismisses on Android Back the same
+// It imports its sibling leaves and ./nav.js (the Back-gesture guard), so every overlay
+// this file opens — dialogs, sheets, drill-in panels — dismisses on Android Back the same
 // way it dismisses on a Cancel tap. It still imports nothing from data/ or bridge/.
 //
 // Everything that builds an element goes through el() so no view ever concatenates
 // HTML strings (which also keeps user text out of any innerHTML path).
 
-import { pushOverlay, closeOverlay } from "./nav.js";
+import { icon } from "./icons.js";
 import { t, translateAttribute } from "./i18n.js";
+import { closePanel, fold, openPanel, reducedMotion, timing, unfold } from "./motion.js";
+import { pushOverlay, closeOverlay } from "./nav.js";
+import { lastTap } from "./ripple.js";
+import { badge } from "./shapes.js";
 
 // el("div", {class:"card", onclick:fn}, [childNode, "text", ...])
 // attrs: className via `class`; DOM event handlers as on<Event> functions;
@@ -37,45 +41,36 @@ export function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
-// An inline SVG icon built the same crisp, theme-adaptive way as the bottom-nav icons: a 24x24
-// stroke icon that inherits `currentColor`, so it tints with the surrounding text in either theme.
-// `paths` is an array of <path>/<circle>/<line> descriptors { d } or { cx, cy, r } etc.; SVG needs
-// the SVG namespace, which document.createElement (used by el()) does not set — hence createElementNS.
-const SVG_NS = "http://www.w3.org/2000/svg";
-export function svgIcon(shapes, { size = 20, cls = "" } = {}) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  if (cls) svg.setAttribute("class", cls);
-  for (const s of shapes) {
-    const tag = s.d ? "path" : s.tag || "path";
-    const n = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(s)) if (k !== "tag") n.setAttribute(k, v);
-    svg.appendChild(n);
-  }
-  return svg;
+export function iconButton(iconName, label, onclick, { cls = "", ...attrs } = {}) {
+  return el("button", {
+    type: "button", class: "iconbtn" + (cls ? " " + cls : ""), title: label, "aria-label": label, onclick, ...attrs,
+  }, [icon(iconName)]);
 }
 
-// The two glyphs the Scope search bar needs, as reusable shape sets: a magnifying glass and a
-// descending-bars "sort" mark. Kept here next to svgIcon so any view can reuse them.
-export const ICON_SEARCH = [{ tag: "circle", cx: 11, cy: 11, r: 7 }, { d: "M20 20l-3.6-3.6" }];
-export const ICON_SORT = [{ d: "M4 6h16" }, { d: "M6 12h12" }, { d: "M9 18h6" }];
+// The header of a fold-out section on Home: a tinted badge, whatever names it, and a chevron.
+export function summaryRow(cls, iconName, tone, children) {
+  return el("summary", { class: cls }, [
+    badge({ icon: iconName }, { tone }), ...children, el("span", { class: "chevron-down", "aria-hidden": "true" }),
+  ]);
+}
 
-// Transient toast. Owns the #toast host declared in index.html.
-export function toast(msg) {
-  const t = document.getElementById("toast");
-  if (!t) return;
-  t.textContent = translateAttribute(msg);
-  t.classList.add("show");
-  clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.remove("show"), 1900);
+export const TOAST_ACTION_MS = 8000;
+
+// Transient toast, with an optional { label, run } button. Owns the #toast host in index.html.
+export function toast(msg, action = null) {
+  const host = document.getElementById("toast");
+  if (!host) return;
+  const hide = () => host.classList.remove("show");
+  host.replaceChildren(el("span", { text: msg }));
+  if (action) {
+    host.append(el("button", { type: "button", class: "toast-action", text: action.label, onclick: () => { hide(); action.run(); } }));
+  }
+  host.classList.remove("show");
+  host.classList.toggle("has-action", !!action);
+  host.getBoundingClientRect();
+  host.classList.add("show");
+  clearTimeout(host._timer);
+  host._timer = setTimeout(hide, action ? TOAST_ACTION_MS : 2600);
 }
 
 // The shared overlay primitive behind every dialog, sheet, and drill-in. It puts
@@ -93,12 +88,16 @@ export function toast(msg) {
 // hardware Back and a programmatic close share one path and cannot double-fire.
 export function openOverlay(content, opts = {}) {
   const { variant = "modal", onClose, label, dismissBackdrop = variant !== "panel" } = opts;
+  const origin = variant === "panel" ? lastTap() : null;
+  const originKey = origin && origin.dataset.key;
   let settled = false;
   const close = () => {
     if (settled) return; // popstate is the sole caller, but stay idempotent.
     settled = true;
+    const ghost = reducedMotion() ? null : ghostOf(overlay);
     overlay.remove();
     if (onClose) onClose();
+    if (ghost) dismiss(ghost, variant, originKey, origin);
   };
   const onBackdrop = dismissBackdrop ? (e) => { if (e.target === overlay) closeOverlay(); } : null;
   // The inner chrome differs per variant: a centered card, a bottom sheet, or a
@@ -111,11 +110,78 @@ export function openOverlay(content, opts = {}) {
     el("div", {
       class: innerClass, role: "dialog", "aria-modal": "true",
       "aria-label": label || null,
-    }, [content]),
+    }, [variant === "sheet" ? el("span", { class: "sheet-handle", "aria-hidden": "true" }) : null, content]),
   ]);
+  if (variant === "panel") {
+    overlay.addEventListener("scroll", (e) => {
+      if (e.target.classList.contains("drill-body")) overlay.classList.toggle("scrolled", e.target.scrollTop > 0);
+    }, { capture: true, passive: true });
+  }
   document.body.appendChild(overlay);
+  if (variant === "panel") openPanel(overlay.firstChild, origin);
+  if (variant === "sheet") dragToDismiss(overlay.firstChild);
   pushOverlay(close);
   return { close: () => closeOverlay() };
+}
+
+// The overlay leaves the document the moment it closes, so its controller can tear down at once.
+// What animates out is an inert copy.
+function ghostOf(overlay) {
+  const ghost = overlay.cloneNode(true);
+  ghost.classList.add("leaving");
+  ghost.inert = true;
+  const copies = ghost.querySelectorAll("*");
+  overlay.querySelectorAll("*").forEach((node, i) => {
+    const copy = copies[i];
+    copy.removeAttribute("id");
+    if ("value" in node && node.type !== "file") copy.value = node.value;
+    if ("checked" in node) copy.checked = node.checked;
+    if (node.scrollTop) copy._scrollTop = node.scrollTop;
+  });
+  return ghost;
+}
+
+function dismiss(ghost, variant, originKey, origin) {
+  document.body.appendChild(ghost);
+  ghost.querySelectorAll("*").forEach((n) => { if (n._scrollTop) n.scrollTop = n._scrollTop; });
+  const inner = ghost.firstChild;
+  if (variant !== "panel") ghost.animate([{}, { backgroundColor: "transparent" }], timing("exit", { fill: "forwards" }));
+  let done;
+  if (variant === "panel") {
+    const back = originKey ? document.querySelector(`[data-key="${CSS.escape(originKey)}"]`) : origin && origin.isConnected ? origin : null;
+    done = closePanel(inner, back);
+  } else {
+    const to = variant === "sheet" ? { transform: "translateY(100%)" } : { opacity: 0, transform: "scale(.94)" };
+    done = inner.animate([{}, to], timing("exit", { fill: "forwards" }));
+  }
+  done.finished.finally(() => ghost.remove());
+}
+
+// Drag a sheet down by its handle or title to dismiss it.
+function dragToDismiss(sheet) {
+  let startY = null, startAt = 0, dy = 0;
+  sheet.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest(".sheet-handle, .sheet-head") || e.target.closest("button")) return;
+    startY = e.clientY; startAt = performance.now(); dy = 0;
+    sheet.setPointerCapture(e.pointerId);
+    sheet.style.transition = "none";
+  });
+  sheet.addEventListener("pointermove", (e) => {
+    if (startY == null) return;
+    dy = e.clientY - startY;
+    if (dy < 0) dy = -Math.sqrt(-dy);
+    sheet.style.transform = `translateY(${dy}px)`;
+  });
+  const end = () => {
+    if (startY == null) return;
+    startY = null;
+    const speed = dy / (performance.now() - startAt);
+    if (dy > sheet.offsetHeight * 0.3 || (dy > 24 && speed > 0.6)) { closeOverlay(); return; }
+    sheet.style.transition = "";
+    sheet.style.transform = "";
+  };
+  sheet.addEventListener("pointerup", end);
+  sheet.addEventListener("pointercancel", end);
 }
 
 // A bottom sheet: openOverlay with the sheet chrome. Same { close } contract.
@@ -133,15 +199,31 @@ export function disclosure(summary, body, { open = false, onToggle, id } = {}) {
     id: id || null, type: "button",
     class: "disclosure-head" + (open ? " open" : ""),
     "aria-expanded": open ? "true" : "false",
-    onclick: () => onToggle && onToggle(),
+    onclick: async () => {
+      if (!onToggle) return;
+      if (open) {
+        wrap.classList.add("closing");
+        await fold(wrap.lastElementChild);
+      }
+      onToggle();
+      if (!open && id) unfold(document.getElementById(id)?.nextElementSibling);
+    },
   }, [
     el("span", { class: "disclosure-summary" }, summary),
     el("span", { class: "disclosure-chevron", "aria-hidden": "true" }),
   ]);
-  return el("div", { class: "disclosure" }, [
+  const wrap = el("div", { class: "disclosure" + (open ? " is-open" : "") }, [
     head,
-    open ? el("div", { class: "disclosure-body" }, body) : null,
+    open ? el("div", { class: "disclosure-fold" }, [el("div", { class: "disclosure-body rows" }, body)]) : null,
   ]);
+  return wrap;
+}
+
+// The question a dialog asks is its headline; whatever follows it is the body.
+function splitMessage(msg) {
+  const text = t(msg);
+  const question = /^[\s\S]+?[?？؟]/.exec(text);
+  return question ? [question[0], text.slice(question[0].length).trim()] : [text];
 }
 
 // In-page confirm modal (no native confirm(), which some webviews suppress). It is
@@ -153,8 +235,11 @@ export function confirmDialog(msg, opts = {}) {
   const { confirmLabel = "Confirm", cancelLabel = "Cancel", danger = true } = opts;
   return new Promise((resolve) => {
     let outcome = false;
-    const content = el("div", {}, [
-      el("p", { class: "modal-msg", text: msg }),
+    const [title, body] = splitMessage(msg);
+    const content = el("div", { class: "modal-content" }, [
+      danger ? icon("warning", "modal-icon") : null,
+      el("h2", { class: "modal-title", text: title }),
+      body ? el("p", { class: "modal-msg", text: body }) : null,
       el("div", { class: "modal-actions" }, [
         el("button", { class: "btn ghost", text: cancelLabel, onclick: () => { outcome = false; handle.close(); } }),
         el("button", { class: "btn " + (danger ? "danger" : "primary"), text: confirmLabel, onclick: () => { outcome = true; handle.close(); } }),
@@ -177,8 +262,8 @@ export function promptDialog(msg, initialValue = "", opts = {}) {
     });
     const submit = () => { outcome = input.value; handle.close(); };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
-    const content = el("div", {}, [
-      el("p", { class: "modal-msg", text: msg }),
+    const content = el("div", { class: "modal-content" }, [
+      el("h2", { class: "modal-title", text: msg }),
       input,
       el("div", { class: "modal-actions" }, [
         el("button", { class: "btn ghost", text: "Cancel", onclick: () => { outcome = null; handle.close(); } }),

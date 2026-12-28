@@ -466,6 +466,7 @@ object KeyAdmin {
                                 query["name"] ?: error("name required"),
                                 harvest,
                             )
+                        method == "GET" && path == "/wallpaper" -> Wallpaper.color()
                         method == "GET" && path == "/canary" -> Updater.status()
                         method == "POST" && path == "/canary/install" ->
                             Updater.install(

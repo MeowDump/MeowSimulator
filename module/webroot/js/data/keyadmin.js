@@ -287,6 +287,9 @@ export async function keyAdmin(action, args = {}) {
       // whether the keybox or this device is the source. Asked per KEYBOX, not per profile: the
       // editor asks about a draft, before the profile naming it is saved or pushed.
       return request("GET", "/keybox/defaults" + nameQuery(args));
+    case "wallpaper":
+      // The wallpaper's main color. Resolves to { ok, color: "#rrggbb" }.
+      return request("GET", "/wallpaper");
     case "canary":
       return request("GET", "/canary");
     case "canaryInstall":

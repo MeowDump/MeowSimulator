@@ -13,6 +13,7 @@
 
 import { getStatus } from "../data/status.js";
 import { keyAdmin } from "../data/keyadmin.js";
+import { saveLogs } from "../data/logs-io.js";
 import * as overridesIo from "../data/overrides-io.js";
 import { renderSystem, renderUpdatePanel, refreshHealth as patchHealthCards } from "../ui/system-view.js";
 import { toast, confirmDialog } from "../ui/dom.js";
@@ -44,6 +45,7 @@ function applyFullScreenPreference() {
 export function create(mount, opts = {}) {
   const updateMount = opts.updateMount || null;
   const slots = opts.slots || {};
+  const wallpaper = opts.wallpaper || { on: () => false, set: async () => false };
 
   let status = null;
   let keyboxSummary = null;
@@ -53,6 +55,7 @@ export function create(mount, opts = {}) {
   let probed = false;     // has the canary probe resolved at least once?
   let canarySig = null;   // serialized `update` at last paint, to skip no-op re-renders
   let variant = "release";
+  let savingLogs = false;
   let installing = false;
   let installError = null;
   let notesOpen = false;
@@ -68,7 +71,7 @@ export function create(mount, opts = {}) {
   const canarySignature = () => JSON.stringify({ probed, update });
 
   function render() {
-    renderSystem(mount, { status, fullScreen, keyboxSummary }, actions, slots);
+    renderSystem(mount, { status, fullScreen, wallpaperColors: wallpaper.on(), keyboxSummary }, actions, slots);
     renderUpdatePanel(updateMount, { update, probed, variant, installing, installError, notesOpen }, actions);
     canarySig = canarySignature();
   }
@@ -110,7 +113,7 @@ export function create(mount, opts = {}) {
     else next[field] = value;
     const res = await overridesIo.save(next);
     if (!res.ok) { toast("Save failed: " + res.error); return; }
-    toast("Fabricated value saved — applying…");
+    toast("Fabricated value saved, applying…");
     await new Promise((r) => setTimeout(r, OVERRIDE_SETTLE_MS));
     await refreshHealth();
   }
@@ -143,6 +146,24 @@ export function create(mount, opts = {}) {
       const applied = setFullScreen(fullScreen);
       render();
       if (!applied && fullScreen) toast("Full-screen mode is not supported by this manager.");
+    },
+
+    async onToggleWallpaperColors(enabled, input) {
+      const applied = await wallpaper.set(enabled, input);
+      render();
+      if (!applied) toast("Monet theme is not available on this phone.");
+    },
+
+    async onSaveLogs() {
+      if (savingLogs) return;
+      savingLogs = true;
+      toast("Saving logs…");
+      try {
+        const saved = await saveLogs();
+        toast(saved.ok ? "Saved to " + saved.path.replace("/sdcard/", "") : "Save failed: " + (saved.error || "unknown error"));
+      } finally {
+        savingLogs = false;
+      }
     },
 
     // Harvest override edits (System screen "Overrides" group). Both write overrides.json and refresh.
@@ -190,7 +211,7 @@ export function create(mount, opts = {}) {
   // Poll health only while the screen is on-screen and the app is foreground, so a
   // hidden panel costs nothing. Canary is not polled — it's checked on boot/load.
   function visible() {
-    return mount.offsetParent !== null && document.visibilityState === "visible";
+    return (slots.healthMount || mount).offsetParent !== null && document.visibilityState === "visible";
   }
   function startPolling() {
     if (timer) return;

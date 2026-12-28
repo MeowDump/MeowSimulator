@@ -1,6 +1,6 @@
 {
-	"version": "v4.0",
-	"versionCode": 34,
-	"zipUrl": "https://github.com/MeowDump/MeowSimulator/releases/download/v4.0/TEESimulator-v4.0-34-Release.zip",
+	"version": "v5",
+	"versionCode": 85,
+	"zipUrl": "https://github.com/MeowDump/MeowSimulator/releases/download/v5/v5-Meow-Simulator.zip",
 	"changelog": "https://raw.githubusercontent.com/MeowDump/MeowSimulator/meow/module/changelog.md"
 }

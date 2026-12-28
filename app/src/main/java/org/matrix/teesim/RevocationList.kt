@@ -135,8 +135,7 @@ object RevocationList {
             loadedAt = System.currentTimeMillis()
             nextFetchAt = 0L
             try {
-                cacheFile.parentFile?.mkdirs()
-                cacheFile.writeText(raw)
+                cacheFile.replaceText(raw)
             } catch (e: Exception) {
                 SystemLogger.warning("RevocationList: could not write cache", e)
             }

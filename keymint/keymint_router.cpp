@@ -1627,7 +1627,7 @@ extern "C" bool teesim_cfg_add_profile(const TsProfile* p) {
                              p->vendor_patchlevel, p->boot_patchlevel, g_stage_vb_key.data(),
                              g_stage_vb_key.size(), vb_hash, vb_hash_len, g_stage_locked,
                              g_stage_vb_state, g_stage_attest_version_tee,
-                             g_stage_attest_version_strongbox, p->ids);
+                             g_stage_attest_version_strongbox, p->ids, p->own_ids);
   };
   ::Ta* ta_tee = buildTa(static_cast<int32_t>(SecurityLevel::TRUSTED_ENVIRONMENT));
   ::Ta* ta_sb = buildTa(static_cast<int32_t>(SecurityLevel::STRONGBOX));

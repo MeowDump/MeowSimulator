@@ -5,7 +5,9 @@
 // bridge/shell.js already quotes every argument, a hostile name can never escape
 // the module directory. No DOM.
 
-import { DIR, writeFileAtomic, renameFile, deleteFile, listXml } from "../bridge/shell.js";
+import { DIR, TRASH, writeFileAtomic, renameFile, deleteFile, listXml, moveOut, moveBack } from "../bridge/shell.js";
+
+export { emptyTrash } from "../bridge/shell.js";
 import { KEYBOX_RE } from "../domain/schema.js";
 
 // Coerce a raw name to a safe *.xml basename, or null if it cannot be one.
@@ -70,12 +72,26 @@ export async function renameKeybox(oldName, newName, existing = []) {
   return r.ok ? { ok: true, name: to } : { ok: false, error: r.error };
 }
 
-// Delete a keybox. The name is validated to a safe basename before the path is
-// built, so rm only ever sees a file inside the module directory.
-export async function deleteKeybox(name) {
+// Take a keybox out of use but keep it for an undo. `token` names it to the two calls below.
+//   { ok: true, name, token } | { ok: false, error }
+export async function trashKeybox(name) {
   const safe = safeName(name);
   if (!safe) return { ok: false, error: "Invalid keybox name." };
 
-  const r = await deleteFile(DIR + "/" + safe);
-  return r.ok ? { ok: true, name: safe } : { ok: false, error: r.error };
+  const token = Date.now() + "-" + safe;
+  const r = await moveOut(DIR + "/" + safe, TRASH, token);
+  return r.ok ? { ok: true, name: safe, token } : { ok: false, error: r.error };
+}
+
+const nameOf = (token) => safeName(String(token).replace(/^\d+-/, ""));
+
+export async function untrashKeybox(token) {
+  const name = nameOf(token);
+  if (!name) return { ok: false, error: "Invalid keybox name." };
+  const r = await moveBack(TRASH + "/" + token, DIR + "/" + name);
+  return r.ok ? { ok: true, name } : { ok: false, error: r.error };
+}
+
+export async function eraseKeybox(token) {
+  return nameOf(token) ? deleteFile(TRASH + "/" + token) : { ok: false, error: "Invalid keybox name." };
 }

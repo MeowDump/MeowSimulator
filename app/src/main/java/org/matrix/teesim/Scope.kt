@@ -523,8 +523,8 @@ object Scope {
     }
 
     /**
-     * Persist the baseline through a temp file and a rename, so a kill mid-write cannot truncate it
-     * into the "empty baseline" case above. A failure is logged, not thrown: the in-memory set
+     * Persist the baseline through [replaceText], so a kill mid-write cannot truncate it into the
+     * "empty baseline" case above. A failure is logged, not thrown: the in-memory set
      * still holds for this run, and the next start seeds again.
      */
     private fun writeBaseline(f: File, packages: Set<String>) {
@@ -533,13 +533,7 @@ object Scope {
                 JSONObject()
                     .put("version", BASELINE_VERSION)
                     .put("packages", JSONArray(packages.sorted()))
-            f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, "${f.name}.tmp")
-            tmp.writeText(root.toString())
-            if (!tmp.renameTo(f)) {
-                f.writeText(root.toString())
-                tmp.delete()
-            }
+            f.replaceText(root.toString())
             SystemLogger.info(
                 "Scope: wrote known_packages.json (v$BASELINE_VERSION, ${packages.size} package(s))"
             )

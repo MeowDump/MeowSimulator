@@ -8,16 +8,31 @@ fi
 
 # TrickyStore intercepts the same keystore path; running both would double-hook it. Disable it via
 # its manager's marker (kept, not deleted, so removing us lets the user re-enable it). A
-# TrickyStore that was live on this boot keeps its hook until the keystore daemon restarts, so
-# disabling one here is also what rules out the hot install below.
-DISABLED_TRICKY_STORE=
+# TrickyStore that is still running puts its hook back whenever the keystore daemon restarts, so a
+# live one is also what rules out the hot install below.
+TRICKY_STORE_LIVE=
 for ts in /data/adb/modules/tricky_store /data/adb/modules_update/tricky_store; do
   if [ -d "$ts" ] && [ ! -f "$ts/disable" ]; then
     ui_print "- Disabling TrickyStore (it hooks the same keystore path)"
     touch "$ts/disable"
-    DISABLED_TRICKY_STORE=1
+    TRICKY_STORE_LIVE=1
   fi
 done
+
+# Integrity Box carries a TrickyStore of its own, and the script that stops it. What counts is
+# whether one is still running afterwards, not the script's exit code: a kill that found nothing to
+# kill fails too. The hook it leaves in the keystore daemon is dropped by the hot install stage.
+KILLER=/data/adb/modules/integrity-box/webroot/common_scripts/killer.sh
+if [ -f "$KILLER" ]; then
+  ui_print "- Stopping the TrickyStore built into Integrity Box"
+  timeout 20 sh "$KILLER" </dev/null >/dev/null 2>&1
+  sleep 1
+  TRICKY_STORE_LIVE=
+  if pgrep -f '[Tt]ricky' >/dev/null 2>&1; then
+    ui_print "! TrickyStore is still running"
+    TRICKY_STORE_LIVE=1
+  fi
+fi
 
 # Seed the configuration on first install without clobbering existing files.
 mkdir -p /data/adb/teesim
@@ -55,11 +70,11 @@ done
 # path (tiann/KernelSU#3901, which forks are taking up); elsewhere, and whenever a live TrickyStore
 # has to be rebooted out of the keystore daemon first, the module is armed by the next boot — or by
 # late-load.sh, run by hand from where this install put it.
-if [ "$KSU_HAS_HOT_INSTALL" = true ] && [ -z "$DISABLED_TRICKY_STORE" ]; then
+if [ "$KSU_HAS_HOT_INSTALL" = true ] && [ -z "$TRICKY_STORE_LIVE" ]; then
   ui_print "- Applying without a reboot"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
-elif [ "$DISABLED_TRICKY_STORE" ]; then
+elif [ "$TRICKY_STORE_LIVE" ]; then
   ui_print "- Reboot to apply: TrickyStore was active and keeps its keystore hook until then"
 else
   ui_print "- Reboot to apply, or run: su -c $MODPATH/late-load.sh"

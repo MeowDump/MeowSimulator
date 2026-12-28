@@ -141,6 +141,35 @@ bool WriteFrame(int fd, const std::string &payload) {
   return WriteFull(fd, hdr, 4) && WriteFull(fd, payload.data(), payload.size());
 }
 
+// Owns the bytes behind a TsDeviceIds.
+struct DeviceIdStorage {
+  std::string brand, device, product, serial, imei, imei2, meid, manufacturer, model;
+  TsDeviceIds ids{};
+
+  // Read an optional object of ids. NULL when it is absent or holds no value.
+  const TsDeviceIds *Fill(const tjson::Value *obj) {
+    if (!obj) return nullptr;
+    bool any = false;
+    auto field = [&](const char *key, std::string &dst, const uint8_t *&ptr, size_t &len) {
+      const tjson::Value *v = obj->get(key);
+      if (v && v->is_string()) dst = v->as_string();
+      ptr = reinterpret_cast<const uint8_t *>(dst.data());
+      len = dst.size();
+      any |= !dst.empty();
+    };
+    field("brand", brand, ids.brand, ids.brand_len);
+    field("device", device, ids.device, ids.device_len);
+    field("product", product, ids.product, ids.product_len);
+    field("serial", serial, ids.serial, ids.serial_len);
+    field("imei", imei, ids.imei, ids.imei_len);
+    field("imei2", imei2, ids.imei2, ids.imei2_len);
+    field("meid", meid, ids.meid, ids.meid_len);
+    field("manufacturer", manufacturer, ids.manufacturer, ids.manufacturer_len);
+    field("model", model, ids.model, ids.model_len);
+    return any ? &ids : nullptr;
+  }
+};
+
 // Owns the decoded byte spans a TsProfile points into, for the lifetime of one
 // teesim_cfg_add_profile call.
 struct ProfileStorage {
@@ -154,33 +183,9 @@ struct ProfileStorage {
   std::vector<std::string> uid_pkg_strings;
   std::vector<const char *> uid_pkg_ptrs;
   std::vector<uint8_t> vb_hash;  // empty unless this profile attests its own
-  std::string brand, device, product, serial, imei, imei2, meid, manufacturer, model;
-  TsDeviceIds ids{};
-  bool has_ids = false;
+  DeviceIdStorage ids;
+  DeviceIdStorage own_ids;
 };
-
-// Populate a TsDeviceIds from an optional "deviceIds" object, keeping the string
-// bytes in `s`. Returns true if at least one id is present.
-bool FillDeviceIds(const tjson::Value &obj, ProfileStorage &s) {
-  auto field = [&](const char *key, std::string &dst, const uint8_t *&ptr, size_t &len) {
-    const tjson::Value *v = obj.get(key);
-    if (v && v->is_string()) dst = v->as_string();
-    ptr = reinterpret_cast<const uint8_t *>(dst.data());
-    len = dst.size();
-  };
-  field("brand", s.brand, s.ids.brand, s.ids.brand_len);
-  field("device", s.device, s.ids.device, s.ids.device_len);
-  field("product", s.product, s.ids.product, s.ids.product_len);
-  field("serial", s.serial, s.ids.serial, s.ids.serial_len);
-  field("imei", s.imei, s.ids.imei, s.ids.imei_len);
-  field("imei2", s.imei2, s.ids.imei2, s.ids.imei2_len);
-  field("meid", s.meid, s.ids.meid, s.ids.meid_len);
-  field("manufacturer", s.manufacturer, s.ids.manufacturer, s.ids.manufacturer_len);
-  field("model", s.model, s.ids.model, s.ids.model_len);
-  return !(s.brand.empty() && s.device.empty() && s.product.empty() &&
-           s.serial.empty() && s.imei.empty() && s.imei2.empty() && s.meid.empty() &&
-           s.manufacturer.empty() && s.model.empty());
-}
 
 // Apply one parsed "config" message. Writes the ack counts through the outparams.
 void ApplyConfig(const tjson::Value &msg, uint64_t &epoch, int &applied, int &total) {
@@ -277,7 +282,6 @@ void ApplyConfig(const tjson::Value &msg, uint64_t &epoch, int &applied, int &to
       s.uid_pkg_strings.resize(s.uids.size());
       s.uid_pkg_ptrs.reserve(s.uid_pkg_strings.size());
       for (const auto &p : s.uid_pkg_strings) s.uid_pkg_ptrs.push_back(p.c_str());
-      if (const tjson::Value *ids = pj.get("deviceIds")) s.has_ids = FillDeviceIds(*ids, s);
       // Present only when this profile attests a root of trust of its own; absent means it shares
       // the device-wide one. A value that does not decode to 32 bytes is dropped rather than
       // passed on short: the TA would splice it into every chain it signs.
@@ -302,7 +306,8 @@ void ApplyConfig(const tjson::Value &msg, uint64_t &epoch, int &applied, int &to
           pj.get("vendorPatchLevel") ? uint32_t(pj.get("vendorPatchLevel")->as_int(0)) : 0;
       tp.boot_patchlevel =
           pj.get("bootPatchLevel") ? uint32_t(pj.get("bootPatchLevel")->as_int(0)) : 0;
-      tp.ids = s.has_ids ? &s.ids : nullptr;
+      tp.ids = s.ids.Fill(pj.get("deviceIds"));
+      tp.own_ids = s.own_ids.Fill(pj.get("ownDeviceIds"));
       tp.packages = s.pkg_ptrs.data();
       tp.n_packages = static_cast<int>(s.pkg_ptrs.size());
       tp.package_users = s.pkg_users.data();

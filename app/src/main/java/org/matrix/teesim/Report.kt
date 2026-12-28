@@ -5,6 +5,7 @@ import java.io.File
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 
 /**
  * The session header and the bug-report bundle.
@@ -21,6 +22,8 @@ object Report {
 
     /** teesim.log plus the rolled parts, oldest first — the order a reader wants. */
     private const val LOG_PART_MAX = 4
+
+    private val ID_FIELDS = setOf("serial", "imei", "imei2", "meid")
 
     /**
      * The session header: everything a maintainer needs before the first log line means anything.
@@ -72,6 +75,7 @@ object Report {
      * rotation costs a stream rather than a heap allocation in the root daemon.
      */
     fun writeBundle(out: OutputStream, redact: Boolean, mapPackages: Boolean) {
+        if (redact) Redact.learn(identifiers())
         ZipOutputStream(out).use { zip ->
             fun entry(name: String, body: String) {
                 zip.putNextEntry(ZipEntry(name))
@@ -118,6 +122,26 @@ object Report {
             entry("props.txt", propsSnapshot())
             entry("modules.txt", modulesSnapshot())
         }
+    }
+
+    /**
+     * Every device id the bundled files name: this phone's, and the ones profiles attest instead,
+     * which nothing else has told [Redact] about.
+     */
+    private fun identifiers(): List<String> {
+        val found = arrayListOf(DeviceProps.own("ro.serialno"), DeviceProps.prop("ro.serialno"))
+        fun collect(o: JSONObject) {
+            for (key in o.keys()) {
+                val value = o.opt(key)
+                if (key in ID_FIELDS) {
+                    found += (if (value is JSONObject) value.opt("value") else value).toString()
+                } else if (value is JSONObject) collect(value)
+            }
+        }
+        for (f in listOf(Const.configFile, Const.harvestedFile, Const.overridesFile)) {
+            runCatching { if (f.isFile) collect(JSONObject(f.readText())) }
+        }
+        return found
     }
 
     /**

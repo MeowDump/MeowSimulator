@@ -9,17 +9,22 @@
 // (never exits mid-edit, never cycles). In-memory edits survive closing the editor
 // unsaved — re-opening shows them, matching the old "re-activating never discards".
 
-import { load as ioLoad, save as ioSave, listKeyboxes } from "../data/config-io.js";
+import { load as ioLoad, loadDefault, save as ioSave, listKeyboxes, listVersions, exportConfig as ioExport } from "../data/config-io.js";
+import { loadIcons, saveIcon } from "../data/icon-store.js";
 import { getStatus } from "../data/status.js";
 import { keyAdmin, iconDataUrl } from "../data/keyadmin.js";
 import { validateConfig } from "../domain/validate.js";
 import { emptyProfile, emptyConfig, FIELDS, PROFILE_RE, entryToken, splitEntry } from "../domain/schema.js";
 import { setPath, getPath } from "../domain/path.js";
+import { moveApps } from "../domain/routing.js";
 import { renderProfileList, renderProfileEditor } from "../ui/config-view.js";
-import { renderScope } from "../ui/scope-view.js";
+import { entriesSelecting, primaryEntry, primeIcons, renderScope } from "../ui/scope-view.js";
 import { attachPullToRefresh } from "../ui/pull-refresh.js";
-import { el, clear, toast, confirmDialog, promptDialog, openOverlay, openSheet } from "../ui/dom.js";
-import { t } from "../ui/i18n.js";
+import { el, clear, toast, confirmDialog, promptDialog, openOverlay, openSheet, summaryRow } from "../ui/dom.js";
+import { closeOverlay, pushOverlay } from "../ui/nav.js";
+import { loader, monogram } from "../ui/shapes.js";
+import { unfold } from "../ui/motion.js";
+import { getLanguage, t } from "../ui/i18n.js";
 
 // How often the open Scope page re-fetches the device app list so fresh usage/recency data
 // flows in without a manual reload. Pull-to-refresh forces one immediately.
@@ -65,6 +70,8 @@ export function create(mount, opts = {}) {
   let scopeHost = null;      // content element inside the scope overlay
   let scopeOverlay = null;   // { close } from openOverlay
   let scopeDraft = [];       // the working copy of the profile's apps (committed only on confirm)
+  let scopeOthers = {};      // working copies of the other profiles' apps, for the ones a group move touched
+  let scopePicked = null;    // Set of primary entries while several apps are being picked, else null
   let scopeCommitted = false; // Done pre-committed the draft, so onScopeClosed must not ask again
   let scopeSearch = "";      // the Scope page's search text
   let scopeSearchTimer = null; // debounce handle for search-driven re-renders
@@ -83,6 +90,7 @@ export function create(mount, opts = {}) {
   // fall back to the harvest alone, which is what they said before a keybox had anything to say.
   let keyboxDefaults = null;
   let keyboxDefaultsGen = 0;
+  let versions = null;       // earlier configs kept on disk, or null until the backup card is opened
   let scopePullBound = false; // pull-to-refresh listeners attached to scopeHost yet?
 
   function revalidate() {
@@ -183,7 +191,7 @@ export function create(mount, opts = {}) {
     const m = new Map();
     for (const other of Object.keys(config.profiles)) {
       if (other === name) continue;
-      const a = config.profiles[other] && config.profiles[other].apps;
+      const a = scopeOthers[other] || (config.profiles[other] && config.profiles[other].apps);
       if (!Array.isArray(a)) continue;
       for (const entry of a) if (!m.has(entry)) m.set(entry, other);
     }
@@ -373,7 +381,10 @@ export function create(mount, opts = {}) {
   // profile has no record in user 0 for the daemon to read an icon from.
   function iconUrl(pkg, userId) {
     if (!pkg) return null;
-    return iconDataUrl(pkg, userId || 0);
+    return iconDataUrl(pkg, userId || 0).then((url) => {
+      if (url) saveIcon((userId || 0) + ":" + pkg, { url, at: Date.now() });
+      return url;
+    });
   }
 
   function renderScopeView() {
@@ -389,7 +400,7 @@ export function create(mount, opts = {}) {
       requiredOwners: requiredScopeOwners(scoping),
       firstAppUid: (packagesCache && packagesCache.firstAppUid) || 10000,
       search: scopeSearch, filter: scopeFilter, userFilter: scopeUserFilter, sort: scopeSort,
-      loading: scopeLoading, error: scopeError, iconUrl,
+      loading: scopeLoading, error: scopeError, iconUrl, picked: scopePicked,
     }, scopeActions);
     restoreScopeScroll(scrollTop);
   }
@@ -460,6 +471,8 @@ export function create(mount, opts = {}) {
     // the profile changes only when kept on the way out (onScopeClosed) or committed by Done.
     const cur = config.profiles[name].apps;
     scopeDraft = ensureRequiredScopeEntries(cur, null, name);
+    scopeOthers = {};
+    scopePicked = null;
     // Reuse the last live inventory so opening the picker is immediate. On the first open,
     // read the daemon's current package snapshot directly; a full package rescan is reserved for
     // an explicit pull-to-refresh rather than blocking every picker launch.
@@ -530,15 +543,18 @@ export function create(mount, opts = {}) {
     clearTimeout(scopeSearchTimer); // a pending search render must not fire into a torn-down host
     const name = scoping;
     const draft = scopeDraft.slice();
+    const others = scopeOthers;
     const committed = scopeCommitted; // Done already wrote the draft in; don't re-ask
     scoping = null;
     scopeHost = null;
     scopeOverlay = null;
     scopeDraft = [];
+    scopeOthers = {};
+    scopePicked = null;
     scopeCommitted = false;
 
     const p = name && config.profiles[name];
-    if (p && !committed && !sameEntries(draft, p.apps)) {
+    if (p && !committed && (!sameEntries(draft, p.apps) || othersChanged(others))) {
       // We are running inside the popstate that just closed this overlay. confirmDialog opens ANOTHER
       // overlay, which pushes a history entry — and history.pushState fired mid-popstate can be dropped
       // by the browser, desyncing the nav stack from history (a later Back would then over-pop). Defer
@@ -548,6 +564,7 @@ export function create(mount, opts = {}) {
           confirmLabel: "Keep", cancelLabel: "Discard", danger: false,
         }).then((keep) => {
           if (config.profiles[name]) {
+            if (keep) commitOthers(others);
             const finalEntries = keep ? ensureRequiredScopeEntries(draft, packagesCache, name) : ensureRequiredScopeEntries(config.profiles[name].apps, packagesCache, name);
             if (!sameEntries(finalEntries, config.profiles[name].apps)) {
               config.profiles[name].apps = finalEntries;
@@ -581,8 +598,78 @@ export function create(mount, opts = {}) {
       revalidate();
       console.log("[config] scope: committed %d pick(s) into %s (Done)", p.apps.length, scoping);
     }
+    commitOthers(scopeOthers);
     scopeCommitted = true;
     closeScope();
+  }
+
+  function othersChanged(others) {
+    return Object.keys(others).some((name) => config.profiles[name] && !sameEntries(others[name], config.profiles[name].apps));
+  }
+
+  function commitOthers(others) {
+    if (!othersChanged(others)) return;
+    for (const name of Object.keys(others)) if (config.profiles[name]) config.profiles[name].apps = others[name].slice();
+    dirty = true;
+    revalidate();
+  }
+
+  // ---- picking several apps at once (entered by holding a row) ----------
+  // Picking is one Back level of its own, so Back leaves it before it leaves the page.
+  function pick(entry) {
+    if (!scopePicked) {
+      scopePicked = new Set();
+      pushOverlay(() => { scopePicked = null; renderScopeView(); });
+    }
+    if (!scopePicked.delete(entry)) scopePicked.add(entry);
+    renderScopeView();
+  }
+
+  function pickAll(entries) {
+    const all = entries.every((entry) => scopePicked.has(entry));
+    for (const entry of entries) all ? scopePicked.delete(entry) : scopePicked.add(entry);
+    renderScopeView();
+  }
+
+  function openMoveSheet() {
+    const NONE = Symbol("none");
+    let choice = null;
+    let handle = null;
+    const option = (value, mark, label) => el("button", {
+      type: "button", class: "sort-opt move-opt", onclick: () => { choice = value; handle.close(); },
+    }, [mark, label]);
+    const names = [scoping, ...Object.keys(config.profiles).filter((name) => name !== scoping)];
+    const content = el("div", { class: "sort-sheet" }, [
+      el("div", { class: "sheet-head" }, [el("h2", { text: "Move to" })]),
+      el("div", { class: "sort-list rows" }, [
+        ...names.map((name) => option(name, monogram(name), el("span", { class: "sort-opt-label" }, name))),
+        option(NONE, monogram("–"), el("span", { class: "sort-opt-label", text: "No profile" })),
+      ]),
+    ]);
+    handle = openSheet(content, {
+      label: "Move to",
+      onClose: () => { if (choice) setTimeout(() => movePicked(choice === NONE ? null : choice), 0); },
+    });
+  }
+
+  async function movePicked(target) {
+    if (!scoping || !scopePicked) return;
+    const rows = ((packagesCache && packagesCache.apps) || []).filter((row) => scopePicked.has(primaryEntry(row)));
+    const firstAppUid = (packagesCache && packagesCache.firstAppUid) || 10000;
+    const privileged = target ? rows.filter((row) => row.uid % 100000 < firstAppUid).length : 0;
+    if (privileged) {
+      const ok = await confirmDialog(
+        `Target ${privileged} privileged uids?\n\nThese are system/shell uids (e.g. shell, system_server), not normal apps. Only do this if you know exactly why.`,
+        { confirmLabel: "Target them", danger: true });
+      if (!ok) return;
+    }
+    const before = { [scoping]: scopeDraft };
+    for (const name of Object.keys(config.profiles)) if (name !== scoping) before[name] = scopeOthers[name] || config.profiles[name].apps || [];
+    const { [scoping]: mine, ...others } = moveApps(before, rows.map((row) => ({ entry: primaryEntry(row), aliases: entriesSelecting(row) })), target);
+    scopeDraft = ensureRequiredScopeEntries(mine, packagesCache, scoping);
+    scopeOthers = others;
+    toast(target ? `Moved ${rows.length} apps to ${target}` : `Took ${rows.length} apps out of their profiles`);
+    setTimeout(closeOverlay, 0);
   }
 
   // Order-insensitive set comparison of two entry lists (a reorder is not a real change).
@@ -654,6 +741,10 @@ export function create(mount, opts = {}) {
     onSetFilter(id) { scopeFilter = id; renderScopeView(); },
     onSetUserFilter(id) { scopeUserFilter = id; renderScopeView(); },
     onOpenSort() { openSortSheet(); },
+    onPick(entry) { pick(entry); },
+    onPickAll(entries) { pickAll(entries); },
+    onPickEnd() { closeOverlay(); },
+    onPickMove() { openMoveSheet(); },
     async onClearUsage() {
       const ok = await confirmDialog(
         "Clear the recorded app-usage (frequency) memory?\n\nThis wipes the request counts used to sort and populate Recent. It does not change any profile.",
@@ -683,7 +774,7 @@ export function create(mount, opts = {}) {
     const pick = (id) => { scopeSort = id; if (handle) handle.close(); renderScopeView(); };
     const content = el("div", { class: "sort-sheet" }, [
       el("div", { class: "sheet-head" }, [el("h2", { text: "Sort by" })]),
-      el("div", { class: "sort-list" }, OPTIONS.map((o) => el("button", {
+      el("div", { class: "sort-list rows" }, OPTIONS.map((o) => el("button", {
         type: "button", class: "sort-opt" + (scopeSort === o.id ? " on" : ""),
         "aria-pressed": scopeSort === o.id ? "true" : "false", onclick: () => pick(o.id),
       }, [
@@ -691,7 +782,7 @@ export function create(mount, opts = {}) {
           el("span", { class: "sort-opt-label", text: o.label }),
           el("span", { class: "sort-opt-meaning muted small", text: o.meaning }),
         ]),
-        el("span", { class: "sort-opt-check" + (scopeSort === o.id ? " on" : ""), "aria-hidden": "true" }),
+        el("span", { class: "sort-opt-check", "aria-hidden": "true" }),
       ]))),
     ]);
     handle = openSheet(content, { label: "Sort order" });
@@ -718,6 +809,7 @@ export function create(mount, opts = {}) {
       legacyAutoIncludeRemoved = false;
       dirty = false;
       toast("Saved");
+      reloadVersions();
       if (editing) closeEditor(); // returns to the freshly-repainted list
       else renderList();
     } else {
@@ -847,13 +939,12 @@ export function create(mount, opts = {}) {
   // stays folded until opened so routine controls remain the focus.
   function renderBackupPanel() {
     if (!backupMount) return;
-    clear(backupMount);
     const wasOpen = !!(backupMount.querySelector(".config-backup-card") && backupMount.querySelector(".config-backup-card").open);
+    clear(backupMount);
     const card = el("details", { class: "card config-backup-card" });
     card.open = wasOpen;
-    card.appendChild(el("summary", { class: "config-backup-summary" }, [
-      el("span", { class: "config-backup-title", text: "Config backup & restore" }),
-      el("span", { class: "display-chevron", "aria-hidden": "true" }),
+    card.appendChild(summaryRow("config-backup-summary", "backup", "amber", [
+      el("span", { class: "summary-title", text: "Config backup & restore" }),
     ]));
     card.appendChild(el("p", { class: "muted small config-backup-help", text: "Export your profiles to a JSON file or restore a saved config. Restoring replaces the current profiles." }));
     const file = el("input", { type: "file", accept: ".json,application/json", class: "config-backup-file", hidden: true,
@@ -862,20 +953,79 @@ export function create(mount, opts = {}) {
     card.appendChild(el("div", { class: "config-backup-actions" }, [
       el("button", { class: "btn primary", type: "button", text: "Export config", disabled: !config || !loaded, onclick: exportConfig }),
       el("button", { class: "btn ghost", type: "button", text: "Restore config", disabled: loadingConfig, onclick: () => file.click() }),
+      el("button", { class: "btn ghost danger config-reset", type: "button", text: "Reset to default", disabled: loadingConfig, onclick: resetConfig }),
     ]));
+    const host = el("div", { class: "config-versions" });
+    card.appendChild(host);
+    drawVersions(host);
+    card.addEventListener("toggle", () => { if (card.open && !versions) reloadVersions(); });
     backupMount.appendChild(card);
   }
 
-  function exportConfig() {
+  // The versions each save leaves behind, newest first. Read only while the card is open.
+  async function reloadVersions() {
+    versions = null;
+    const card = backupMount && backupMount.querySelector(".config-backup-card");
+    if (!card || !card.open) return;
+    versions = await listVersions();
+    const host = backupMount.querySelector(".config-versions");
+    if (!host) return;
+    const wasEmpty = !host.childElementCount;
+    drawVersions(host);
+    if (wasEmpty && host.childElementCount) unfold(host);
+  }
+
+  function drawVersions(host) {
+    clear(host);
+    if (!versions || !versions.length) return;
+    const when = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" });
+    host.appendChild(el("div", {}, [
+      el("h3", { text: "Previous versions" }),
+      el("div", { class: "kb-list" }, versions.map((version) => el("div", { class: "kb-row config-version" }, [
+        el("span", { class: "config-version-copy" }, [
+          el("strong", {}, when.format(version.savedAt)),
+          el("span", { class: "muted small" }, Object.keys(version.config.profiles).join(", ")),
+        ]),
+        el("button", { class: "btn small", type: "button", text: "Restore", onclick: () => restoreVersion(version.config) }),
+      ]))),
+    ]));
+  }
+
+  async function restoreVersion(saved) {
+    if (dirty && !(await confirmDialog("Restore this version? Your unsaved changes will be lost.", { confirmLabel: "Restore" }))) return;
+    await adoptConfig(normalize(JSON.parse(JSON.stringify(saved))));
+  }
+
+  async function resetConfig() {
+    const shipped = await loadDefault();
+    if (!shipped.ok) { toast(shipped.error); return; }
+    if (!(await confirmDialog("Reset to the default configuration? Your profiles will be replaced. Keyboxes are kept.",
+      { confirmLabel: "Reset to default", danger: true }))) return;
+    await adoptConfig(normalize(shipped.config), { done: "Configuration reset" });
+  }
+
+  // Make `next` the configuration, on disk and on screen, with a way back.
+  async function adoptConfig(next, { undoable = true, done = "Configuration restored" } = {}) {
+    const before = undoable ? await ioLoad() : null;
+    const result = await ioSave(next);
+    if (!result.ok) { toast("Restore failed: " + (result.error || "unknown error")); return; }
+    legacyAutoIncludeRemoved = false;
+    if (scopeOverlay) { scopeCommitted = true; closeScope(); }
+    if (editorOverlay) closeEditor();
+    const first = !loaded;
+    config = next; dirty = false; loaded = true; packagesCache = null;
+    revalidate(); renderList(); renderBackupPanel();
+    reloadVersions();
+    if (first) hydrate();
+    toast(done, before && before.ok
+      ? { label: "Undo", run: () => adoptConfig(normalize(before.config), { undoable: false }) } : null);
+  }
+
+  async function exportConfig() {
     if (!config || !loaded) return;
     normalize(config);
-    const blob = new Blob([JSON.stringify(config, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url; link.download = "teesimulator-config-backup.json"; link.style.display = "none";
-    document.body.appendChild(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    toast("Config backup exported");
+    const r = await ioExport(config);
+    toast(r.ok ? "Saved to " + r.path.replace("/sdcard/", "") : "Export failed: " + (r.error || "unknown error"));
   }
 
   function readSelectedFile(file) {
@@ -903,31 +1053,35 @@ export function create(mount, opts = {}) {
       ? t("Restore 1 profile? This replaces the current configuration.")
       : t("Restore {count} profiles? This replaces the current configuration.").replace("{count}", String(count));
     if (!(await confirmDialog(confirmation, { confirmLabel: "Restore config", danger: true }))) return;
-    const result = await ioSave(imported);
-    if (result.ok) legacyAutoIncludeRemoved = false;
-    if (!result.ok) { toast("Restore failed: " + (result.error || "unknown error")); return; }
-    if (scopeOverlay) { scopeCommitted = true; closeScope(); }
-    if (editorOverlay) closeEditor();
-    config = imported; dirty = false; loaded = true; packagesCache = null;
-    revalidate(); renderList(); renderBackupPanel();
-    toast("Configuration restored");
+    await adoptConfig(imported);
+  }
+
+  function backupOffer(backup) {
+    const when = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" });
+    return el("div", { class: "backup-offer" }, [
+      el("p", { class: "muted small", text: "The backup from " + when.format(backup.savedAt) + " can still be used." }),
+      el("button", { class: "btn primary", type: "button", text: "Restore backup", onclick: () => restoreVersion(backup.config) }),
+    ]);
   }
 
   // A load failure never touches the file on disk. When it is simply absent/empty
   // we offer to seed a starter config (nothing to overwrite = cannot corrupt).
-  function renderLoadError(res) {
+  async function renderLoadError(res) {
+    const [backup] = await listVersions();
+    if (loaded) return;
     clear(mount);
     const canSeed = !res.raw || res.raw.trim() === "";
-    mount.appendChild(el("div", { class: "panel-head" }, [el("h1", { class: "panel-title", text: "Profiles" })]));
     const card = el("div", { class: "card" }, [
+      el("h1", { class: "panel-title", text: "Profiles" }),
       el("div", { class: "banner error" }, [el("div", { text: res.error })]),
-      canSeed
+      backup ? backupOffer(backup)
+        : canSeed
         ? el("p", { class: "muted small", text: "The module seeds config.json on install. You can create a starter config now." })
-        : el("p", { class: "muted small", text: "Fix or remove the file on disk — the WebUI will not overwrite a config it cannot read." }),
+        : el("p", { class: "muted small", text: "Fix or remove the file on disk, the WebUI will not overwrite a config it cannot read." }),
     ]);
     if (canSeed) {
       card.appendChild(el("button", {
-        class: "btn primary", text: "Create starter config",
+        class: backup ? "btn ghost" : "btn primary", text: "Create starter config",
         onclick: async () => {
           config = emptyConfig();
           const r = await ioSave(config);
@@ -955,7 +1109,7 @@ export function create(mount, opts = {}) {
     try {
       const r = await keyAdmin("rescan");
       msg = (r && r.ok)
-        ? "Rescanned — " + r.uids + (r.uids === 1 ? " app" : " apps") + " targeted"
+        ? "Rescanned, " + r.uids + (r.uids === 1 ? " app" : " apps") + " targeted"
         : "Rescan failed: " + ((r && r.error) || "unknown error");
     } catch (e) {
       msg = "Rescan failed: " + (e && e.message ? e.message : String(e));
@@ -986,7 +1140,20 @@ export function create(mount, opts = {}) {
     toast(msg);
   }
 
+  // Paint the profile list as soon as config.json is available. Keybox inventory,
+  // harvested defaults and resolved app counts hydrate independently in the background.
+  function hydrate() {
+    const generation = ++loadGeneration;
+    Promise.allSettled([listKeyboxes(), loadHarvest()]).then((results) => {
+      if (generation !== loadGeneration || !config) return;
+      if (results[0].status === "fulfilled") keyboxFiles = results[0].value;
+      if (!dirty) renderList();
+      if (editing) renderEditor();
+    });
+  }
+
   attachPullToRefresh(mount, rescan);
+  loadIcons().then(primeIcons);
 
   return {
     async load() {
@@ -1004,8 +1171,7 @@ export function create(mount, opts = {}) {
       clear(mount);
       loadingConfig = true;
       renderBackupPanel();
-      mount.appendChild(el("div", { class: "panel-head" }, [el("h1", { class: "panel-title", text: "Profiles" })]));
-      mount.appendChild(el("div", { class: "card loading-card" }, [el("span", { class: "loading-indicator" }), el("span", { class: "muted", text: "Loading profiles…" })]));
+      mount.appendChild(el("div", { class: "card loading-card" }, [loader(), el("span", { class: "muted", text: "Loading profiles…" })]));
 
       const res = await ioLoad();
       loadingConfig = false;
@@ -1019,15 +1185,7 @@ export function create(mount, opts = {}) {
       renderList();
       renderBackupPanel();
 
-      // Paint the profile list as soon as config.json is available. Keybox inventory,
-      // harvested defaults and resolved app counts hydrate independently in the background.
-      const generation = ++loadGeneration;
-      Promise.allSettled([listKeyboxes(), loadHarvest()]).then((results) => {
-        if (generation !== loadGeneration || !config) return;
-        if (results[0].status === "fulfilled") keyboxFiles = results[0].value;
-        if (!dirty) renderList();
-        if (editing) renderEditor();
-      });
+      hydrate();
     },
   };
 }

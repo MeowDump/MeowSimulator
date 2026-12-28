@@ -14,9 +14,12 @@
 // live re-validation on a keystroke never steals the caret.
 
 import { el, clear, disclosure } from "./dom.js";
+import { icon } from "./icons.js";
 import { renderField } from "./field.js";
 import { FIELDS, PROFILE_RE } from "../domain/schema.js";
 import { getPath } from "../domain/path.js";
+import { transition } from "./motion.js";
+import { monogram } from "./shapes.js";
 
 // Groups render top to bottom. `fold: true` collapses the group behind a disclosure so
 // the editor stays concise — only the essentials (keybox, operation mode, apps) are open,
@@ -124,6 +127,12 @@ function propertyHint(value) {
 
 // ---- the resting list ---------------------------------------------------
 export function renderProfileList(mount, state, actions) {
+  const adding = mount.querySelector(".add-profile-disclosure");
+  const open = !!(adding && adding.open);
+  transition(mount, () => drawProfileList(mount, state, actions, open));
+}
+
+function drawProfileList(mount, state, actions, addOpen) {
   clear(mount);
   const { config, errors = [], dirty = false } = state;
   const names = Object.keys(config.profiles);
@@ -135,18 +144,20 @@ export function renderProfileList(mount, state, actions) {
     errorCount.set(e.profile, (errorCount.get(e.profile) || 0) + 1);
   }
 
-  const shell = el("section", { class: "card profile-list-card" });
-  shell.appendChild(el("details", { class: "add-profile-disclosure" }, [
+  const shell = el("section", { class: "profile-list-card" });
+  const add = el("details", { class: "add-profile-disclosure" }, [
     el("summary", { class: "add-profile-summary" }, [
-      el("span", { class: "add-profile-mark", "aria-hidden": "true", text: "+" }),
-      el("span", { text: "Add profile" }),
-      el("span", { class: "add-profile-chevron", "aria-hidden": "true" }),
+      el("span", { class: "add-profile-mark", "aria-hidden": "true" }, [icon("add")]),
+      el("span", { class: "summary-title", text: "Add profile" }),
+      el("span", { class: "chevron-down", "aria-hidden": "true" }),
     ]),
     el("div", { class: "add-profile-content" }, [
       el("span", { class: "muted small", text: "Create a profile to configure attestation for another set of apps." }),
       el("button", { class: "btn primary small", type: "button", text: "Create profile", onclick: () => actions.onAdd() }),
     ]),
-  ]));
+  ]);
+  add.open = addOpen;
+  shell.appendChild(add);
   if (global.length) {
     shell.appendChild(el("div", { class: "banner error" }, global.map((m) => el("div", { text: m }))));
   }
@@ -163,12 +174,13 @@ export function renderProfileList(mount, state, actions) {
   for (const name of names) {
     const profile = config.profiles[name];
     const bad = errorCount.get(name) || 0;
-    const profileCard = el("div", { class: "profile-entry" }, [
-      el("button", { class: "list-row", type: "button", onclick: () => actions.onOpen(name) }, [
+    const profileCard = el("div", { class: "profile-entry", "data-key": "profile:" + name, "data-flip": "" }, [
+      el("button", { class: "list-row", type: "button", "data-key": "open:" + name, onclick: () => actions.onOpen(name) }, [
+        monogram(name),
         el("span", { class: "list-main" }, [
           el("span", { class: "list-head" }, [
             el("span", { class: "profile-name-line" }, [
-              el("span", { class: "list-title", text: name }),
+              el("span", { class: "list-title" }, name),
               el("span", { class: "profile-kind", text: "profile" }),
             ]),
             bad ? el("span", { class: "chip warn small", text: bad + " to fix" }) : null,
@@ -180,7 +192,7 @@ export function renderProfileList(mount, state, actions) {
         el("div", { class: "target-apps-copy" }, [
           el("strong", { text: "Target apps" }),
         ]),
-        el("button", { class: "btn ghost target-apps-manage", type: "button", text: "Manage", "aria-label": "Manage target apps for " + name, onclick: () => actions.onManageApps(name) }),
+        el("button", { class: "btn ghost target-apps-manage", type: "button", "data-key": "apps:" + name, text: "Manage", "aria-label": "Manage target apps for " + name, onclick: () => actions.onManageApps(name) }),
       ]),
     ]);
     list.appendChild(profileCard);
@@ -202,6 +214,10 @@ export function renderProfileList(mount, state, actions) {
 
 // ---- the editor drill-in ------------------------------------------------
 export function renderProfileEditor(host, state, actions) {
+  transition(host, () => drawProfileEditor(host, state, actions));
+}
+
+function drawProfileEditor(host, state, actions) {
   const focus = captureFocus(host);
   const scrollTop = captureScroll(host);
   // A name being typed commits only on `change`, so a re-render under it (the keybox's defaults
@@ -350,7 +366,7 @@ export function renderProfileEditor(host, state, actions) {
     const section = el("section", { class: "group" }, [
       el("h2", { class: "group-head", text: group.title }),
     ]);
-    for (const d of groupFields) section.appendChild(makeField(d));
+    section.appendChild(el("div", { class: "rows" }, groupFields.map(makeField)));
     body.appendChild(section);
   }
 
