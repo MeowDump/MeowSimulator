@@ -329,8 +329,8 @@ function harvestCard(status, actions = {}) {
     // row at all — never a placeholder. Every value passed here is the raw capture. A
     // value that has a fabricated counterpart (it is what the device reported but NOT what we present) is
     // struck + red; the value we present for it shows in the Fabricated group below.
-    const add = (label, val) => {
-      if (val != null && val !== "") rows.appendChild(kvRow(label, String(val), overrides[label] != null));
+    const add = (label, val, presentedAs = label) => {
+      if (val != null && val !== "") rows.appendChild(kvRow(label, String(val), overrides[presentedAs] != null));
     };
 
     add("verifiedBootState", h.verifiedBootState == null ? null : named(h.verifiedBootState) + " (" + h.verifiedBootState + ")");
@@ -346,7 +346,8 @@ function harvestCard(status, actions = {}) {
     const sbReal = sb && sbAvailable;
     add("attestationSecurityLevel", h.attestationSecurityLevel == null ? null : secLevel(sbReal ? 2 : h.attestationSecurityLevel));
     add("keymasterSecurityLevel", h.keymasterSecurityLevel == null ? null : secLevel(sbReal ? 2 : h.keymasterSecurityLevel));
-    add("attestationVersion", sbReal ? h.strongBoxAttestationVersion : h.attestationVersion);
+    if (sbReal) add("attestationVersion", h.strongBoxAttestationVersion, "strongBoxAttestationVersion");
+    else add("attestationVersion", h.attestationVersion);
     add("keymasterVersion", h.keymasterVersion);
     if (h.moduleHash) hexRow(rows, "moduleHash", h.moduleHash, overrides["moduleHash"] != null);
     // Device identity — only the ids the TEE actually attested (serial/imei are usually absent, and now
@@ -383,6 +384,7 @@ function overridesGroup(overrides, actions) {
 const ORDER = [
   "deviceLocked", "verifiedBootState", "verifiedBootKey", "verifiedBootHash",
   "attestationSecurityLevel", "keymasterSecurityLevel", "attestationVersion", "keymasterVersion",
+  "strongBoxAttestationVersion",
   "moduleHash", "osVersion", "osPatchLevel", "vendorPatchLevel", "bootPatchLevel",
   // The identity tail, in the order the Captured group lists it, so a supplemented id (one read
   // from a system property because the leaf carried none) sits with the other ids instead of

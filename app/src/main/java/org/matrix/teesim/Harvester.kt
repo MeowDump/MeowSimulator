@@ -130,6 +130,7 @@ object Harvester {
             "keymasterSecurityLevel",
             "attestationVersion",
             "keymasterVersion",
+            "strongBoxAttestationVersion",
         )
     /**
      * The two boot fields the user may edit ONLY when the captured value is all-zero (unlocked
@@ -328,6 +329,7 @@ object Harvester {
                 "keymasterSecurityLevel" -> keymasterSecurityLevel.toString()
                 "attestationVersion" -> attestationVersion.toString()
                 "keymasterVersion" -> keymasterVersion.toString()
+                "strongBoxAttestationVersion" -> strongBoxAttestationVersion.toString()
                 else -> ""
             }
     }
@@ -356,6 +358,22 @@ object Harvester {
     fun effectiveAttestation(r: Record): Pair<Int, Int> =
         if (noWorkingHardware(r)) SEC_LEVEL_TEE to fabricatedAttestationVersion()
         else r.attestationSecurityLevel to r.attestationVersion
+
+    /**
+     * The attestationVersion StrongBox keys report, given the TEE's presented [teeVersion]. The
+     * user's own value wins, then the harvested one. With no working hardware there is none, so
+     * StrongBox follows the TEE's fabricated version, capped by what its own HAL instance declares:
+     * a Pixel 11 declares KeyMint 6 for 'default' and 4 for 'strongbox', and a StrongBox key
+     * attesting more than the declared version is what check_attestation_version forbids. Nothing
+     * caps it when the manifest declares no strongbox instance.
+     */
+    fun presentedStrongBoxVersion(r: Record, teeVersion: Int): Int {
+        val field = "strongBoxAttestationVersion"
+        if (!noWorkingHardware(r) || r.overrides[field]?.userEdited == true)
+            return r.effectiveInt(field, r.strongBoxAttestationVersion)
+        val c = Vintf.attestationVersionConstraint("strongbox") ?: return teeVersion
+        return if (c.violatedBy(teeVersion)) c.version else teeVersion
+    }
 
     /**
      * The `attestationVersion` a real hardware device of this OS release reports. Keymaster and
@@ -470,7 +488,8 @@ object Harvester {
             "attestationSecurityLevel",
             "keymasterSecurityLevel" -> value.toIntOrNull() in 0..2
             "attestationVersion",
-            "keymasterVersion" -> (value.toIntOrNull() ?: -1) in 1..100_000
+            "keymasterVersion",
+            "strongBoxAttestationVersion" -> (value.toIntOrNull() ?: -1) in 1..100_000
             else -> true
         }
 
@@ -521,21 +540,24 @@ object Harvester {
             }
         }
 
-        // StrongBox declares its own instance constraint; fall back to the default instance's when
-        // the manifest lists no separate strongbox HAL (many devices share one HAL version across
-        // levels).
-        (Vintf.attestationVersionConstraint("strongbox")
-                ?: Vintf.attestationVersionConstraint("default"))
-            ?.let { c ->
-                val current = out.strongBoxAttestationVersion
-                if (c.violatedBy(current)) {
-                    SystemLogger.info(
-                        "Harvester: constraining strongBoxAttestationVersion $current -> ${c.version} to the " +
-                            "device's VINTF-declared StrongBox keystore HAL (${c.kind})"
-                    )
-                    out = out.copy(strongBoxAttestationVersion = c.version)
-                }
-            }
+        // StrongBox is a separate HAL service that declares its own version, often generations
+        // below the TEE's. The default instance's constraint stands in when the manifest lists no
+        // strongbox one. Recorded as an override, so the capture keeps what the device reported.
+        val (sbInstance, sbConstraint) =
+            listOf("strongbox", "default").firstNotNullOfOrNull { name ->
+                Vintf.attestationVersionConstraint(name)?.let { name to it }
+            } ?: return out
+        val current =
+            out.effectiveInt("strongBoxAttestationVersion", out.strongBoxAttestationVersion)
+        if (sbConstraint.violatedBy(current)) {
+            SystemLogger.info(
+                "Harvester: constraining strongBoxAttestationVersion $current -> " +
+                    "${sbConstraint.version} to the version declared for the '$sbInstance' " +
+                    "instance (${sbConstraint.kind})"
+            )
+            out =
+                out.withOverride("strongBoxAttestationVersion", sbConstraint.version.toString())
+        }
 
         return out
     }
