@@ -389,19 +389,24 @@ object App {
 
     /**
      * Re-read + validate config, resolve against the frozen harvest and the live device, and push.
-     * On config validation failure the last-good config is kept.
+     * A profile that no longer validates is kept as it last worked, and so is the whole config when
+     * the file itself does not.
      */
     @Synchronized
     private fun resolveAndPush(): Int {
         // The config is read first because it is what names the keybox, and the keybox's hash is
         // the default for the boot hash below.
+        var failure: ConfigStore.ConfigException? = null
         try {
-            lastGoodConfig = ConfigStore.load()
+            lastGoodConfig = ConfigStore.load(lastGoodConfig)
         } catch (e: ConfigStore.ConfigException) {
+            failure = e
             SystemLogger.error("App: config.json invalid; keeping last-good: ${e.message}")
         } catch (e: Exception) {
+            failure = ConfigStore.ConfigException("read failed: ${e.message}", "config-damaged")
             SystemLogger.error("App: config.json read failed; keeping last-good", e)
         }
+        ConfigHealth.update(lastGoodConfig, failure)
         // Re-layer the user's overrides.json over the frozen capture — an override edit trips the
         // same DATA_DIR watcher that calls us, so this is where a changed override becomes live.
         // The capture is never rewritten on anything else's word: it is what this device is, and a
@@ -640,7 +645,7 @@ object App {
         // to write and leaves the property untouched.
         val wanted = LinkedHashMap<String, String>()
         if (chosen != null) {
-            val defaults = ProfileDefaults.of(chosen.keybox, h)
+            val defaults = ProfileDefaults.of(chosen, h)
             for ((field, props) in Harvester.IDENTITY_PROPS) {
                 val value = ProfileDefaults.effective(chosen, field, defaults)
                 if (value.isBlank() || value == h.effective(field)) continue

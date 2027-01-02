@@ -1,8 +1,28 @@
+# Meow Simulator v6
+> Release Date: 02-01-2027
+
+- Fixed profile loading so a broken profile no longer prevents other profiles from working.
+- Profiles with missing keyboxes or invalid values are now skipped instead of causing the entire configuration to fail.
+- Fixed an issue where previously working profiles could stop working after a reboot because of another profile's invalid configuration.
+- Improved error handling when loading profile configurations.
+- Fixed the dashboard showing **Healthy** even when no keybox was present.
+- Added proper checks for missing keyboxes and invalid profile configurations.
+- Improved health status reporting so configuration issues are easier to identify.
+- Error messages now point to the affected profile and the problem, rather than simply reporting a healthy status.
+- Fixed StrongBox KeyMint version reporting to prevent it from exceeding the version declared by the device.
+- Ported JingMatrix's StrongBox version fix from TEESimulator.
+- StrongBox changes still need testing on a device with actual StrongBox hardware.
+
+
+#
+
+
 # Meow Simulator v5
+> Release Date: 27-12-2026
 
 ### Fixed
 - Fixed Device Props attestation failures when using profile details from another device.
-- [HOT-INSTALL] Resolved conflict with the TrickyStore bundled with Integrity Box. It is now automatically stopped during installation.
+- [HOT-INSTALL] Resolved a conflict with the TrickyStore bundled with Integrity Box. It is now automatically stopped during installation.
 - Fixed an issue that could corrupt your configuration if the device rebooted while it was being saved.
 - Fixed changes made in the Harvest section not taking effect until the next reboot.
 - Fixed certain app keys being unnecessarily replaced.

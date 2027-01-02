@@ -11,7 +11,7 @@
 import { keyAdmin } from "./keyadmin.js";
 
 // getStatus() -> {
-//   daemonRunning, reachable, hookActive, hook, api, harvest, error?
+//   daemonRunning, reachable, hookActive, hook, api, harvest, config, error?
 // }
 export async function getStatus() {
   try {
@@ -25,6 +25,7 @@ export async function getStatus() {
       api: lib.api || "",
       hookActive: !!(hook && hook !== "unknown"),
       harvest: (res && res.harvest) || null,
+      config: (res && res.config) || null,
     };
   } catch (e) {
     return {
@@ -34,6 +35,7 @@ export async function getStatus() {
       api: "",
       hookActive: false,
       harvest: null,
+      config: null,
       error: e && e.message ? e.message : String(e),
     };
   }

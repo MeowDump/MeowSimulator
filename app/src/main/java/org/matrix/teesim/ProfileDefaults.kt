@@ -1,6 +1,5 @@
 package org.matrix.teesim
 
-import java.io.File
 
 /**
  * What a profile field left empty resolves to, and where that value came from.
@@ -48,13 +47,12 @@ object ProfileDefaults {
         )
 
     /**
-     * The defaults in force for the keybox named [keyboxName], against [harvest]. Reads the keybox
-     * from disk, which is once per config push (and once per WebUI request that asks); the file is
-     * small and the parse is not on any hot path. A field with no value from either source is
-     * absent, which is what declining to attest it looks like.
+     * The defaults in force for profile [p]'s keybox, against [harvest]. Parses the keybox, which
+     * is once per config push; the file is small and the parse is not on any hot path. A field with
+     * no value from either source is absent, which is what declining to attest it looks like.
      */
-    fun of(keyboxName: String, harvest: Harvester.Record): Map<String, Default> =
-        from(KeyboxInspector.provisioningAt(File(Const.DATA_DIR, keyboxName)), harvest)
+    fun of(p: ConfigStore.ProfileConfig, harvest: Harvester.Record): Map<String, Default> =
+        from(KeyboxInspector.provisioningIn(p.keybox) { p.keyboxBytes }, harvest)
 
     /** The same, for a statement already read. */
     fun from(stated: KeyboxDetail.Provisioning?, harvest: Harvester.Record): Map<String, Default> =
@@ -89,7 +87,7 @@ object ProfileDefaults {
      * never the all-zero value an unlocked bootloader reports.
      */
     fun bootHash(p: ConfigStore.ProfileConfig, harvest: Harvester.Record): ByteArray =
-        bootHash(p, harvest, of(p.keybox, harvest))
+        bootHash(p, harvest, of(p, harvest))
 
     /** The same, for a caller that has already resolved [p]'s defaults. */
     fun bootHash(

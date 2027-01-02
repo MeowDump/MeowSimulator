@@ -18,8 +18,10 @@
 
 import { el, clear, disclosure, summaryRow } from "./dom.js";
 import { renderMarkdown } from "./markdown.js";
+import { t } from "./i18n.js";
 import { transition } from "./motion.js";
 import { badge } from "./shapes.js";
+import { healthIssues } from "../domain/health.js";
 
 export function renderSystem(mount, state, actions, slots = {}) {
   const healthMount = slots.healthMount || mount;
@@ -136,12 +138,30 @@ function keyboxWarning(files, validity) {
   };
 }
 
+// One problem is named right on the folded card, more are counted.
+function issueHeadline(issues) {
+  if (issues.length > 1) return el("span", { text: `${issues.length} problems found` });
+  const [{ profile, text }] = issues;
+  return el("span", {}, profile ? [el("bdi", {}, [profile]), ": ", t(text)] : [t(text)]);
+}
+
+function issueRow({ profile, text, note }) {
+  return el("div", { class: "dashboard-service-row" }, [
+    el("div", { class: "dashboard-service-copy" }, [
+      profile ? el("strong", {}, [profile]) : el("strong", { text }),
+      profile ? el("span", { class: "dashboard-issue-text", text }) : null,
+      el("span", { class: "dashboard-service-detail", text: note }),
+    ]),
+  ]);
+}
+
 function healthCard(status, keyboxSummary, actions) {
   const reachable = !!(status && status.reachable !== false);
   const files = keyboxSummary && Array.isArray(keyboxSummary.files) ? keyboxSummary.files : [];
   const validity = keyboxSummary && keyboxSummary.validity ? keyboxSummary.validity : {};
   const warning = keyboxWarning(files, validity);
-  const healthy = !!(status && status.daemonRunning && status.hookActive && reachable) && !(warning && warning.all);
+  const issues = reachable ? healthIssues(status.config, keyboxSummary) : [];
+  const healthy = !!(status && status.daemonRunning && status.hookActive && reachable) && !issues.length && !(warning && warning.all);
   const overall = !status ? "Checking" : healthy ? "Healthy" : (reachable ? "Attention needed" : "Unavailable");
   const overallClass = !status ? "pending" : healthy ? "ok" : (reachable ? "warn" : "off");
   const card = el("details", { class: "card health-card system-dashboard" });
@@ -151,7 +171,7 @@ function healthCard(status, keyboxSummary, actions) {
     badge({ icon: !status || healthy ? "health" : "alert" }, { name: "cookie9", cls: "dashboard-badge" }),
     el("span", { class: "dashboard-summary-copy" }, [
       el("strong", { text: "System dashboard" }),
-      el("span", { text: warning ? warning.text : "Device and keybox health" }),
+      issues.length ? issueHeadline(issues) : el("span", { text: warning ? warning.text : "Device and keybox health" }),
     ]),
     el("span", { class: "dashboard-overall " + overallClass, text: overall }),
     el("span", { class: "chevron-down", "aria-hidden": "true" }),
@@ -159,6 +179,12 @@ function healthCard(status, keyboxSummary, actions) {
   card.appendChild(summary);
 
   const body = el("div", { class: "dashboard-content" });
+  if (issues.length) {
+    body.appendChild(el("section", { class: "dashboard-section" }, [
+      el("div", { class: "dashboard-section-heading" }, [el("strong", { text: "Problems" })]),
+      el("div", { class: "dashboard-service-list" }, issues.map(issueRow)),
+    ]));
+  }
   const services = el("section", { class: "dashboard-section" }, [
     el("div", { class: "dashboard-section-heading" }, [
       el("strong", { text: "Services" }),

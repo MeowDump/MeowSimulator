@@ -187,10 +187,11 @@ struct ProfileStorage {
   DeviceIdStorage own_ids;
 };
 
-// Apply one parsed "config" message. Writes the ack counts through the outparams.
-void ApplyConfig(const tjson::Value &msg, uint64_t &epoch, int &applied, int &total) {
+// Apply one parsed "config" message. Writes what the ack reports through the outparams: `failed` is
+// the index of every profile that could not be staged.
+void ApplyConfig(const tjson::Value &msg, uint64_t &epoch, std::vector<size_t> &failed, int &total) {
   epoch = 0;
-  applied = 0;
+  failed.clear();
   total = 0;
   if (const tjson::Value *e = msg.get("epoch")) epoch = static_cast<uint64_t>(e->as_int(0));
   if (const tjson::Value *s = msg.get("redactSalt")) {
@@ -254,6 +255,7 @@ void ApplyConfig(const tjson::Value &msg, uint64_t &epoch, int &applied, int &to
       if (const tjson::Value *kb = pj.get("keyboxB64")) {
         if (!Base64Decode(kb->as_string(), s.keybox)) {
           LOGE("ApplyConfig: profile %s has an undecodable keybox", s.id.c_str());
+          failed.push_back(i);
           continue;
         }
       }
@@ -317,7 +319,7 @@ void ApplyConfig(const tjson::Value &msg, uint64_t &epoch, int &applied, int &to
       tp.verified_boot_hash = s.vb_hash.empty() ? nullptr : s.vb_hash.data();
       tp.verified_boot_hash_len = s.vb_hash.size();
 
-      if (teesim_cfg_add_profile(&tp)) ++applied;
+      if (!teesim_cfg_add_profile(&tp)) failed.push_back(i);
     }
   }
   char err[128] = {0};
@@ -336,14 +338,19 @@ std::string BuildHello() {
   return s;
 }
 
-std::string BuildAck(uint64_t epoch, int applied, int total) {
+std::string BuildAck(uint64_t epoch, const std::vector<size_t> &failed, int total) {
   std::string s = "{\"type\":\"ack\",\"epoch\":";
   s += std::to_string(epoch);
   s += ",\"ok\":true,\"profilesApplied\":";
-  s += std::to_string(applied);
+  s += std::to_string(total - static_cast<int>(failed.size()));
   s += ",\"profilesFailed\":";
-  s += std::to_string(total - applied);
-  s += "}";
+  s += std::to_string(failed.size());
+  s += ",\"failed\":[";
+  for (size_t i = 0; i < failed.size(); ++i) {
+    if (i) s += ",";
+    s += std::to_string(failed[i]);
+  }
+  s += "]}";
   return s;
 }
 
@@ -370,11 +377,12 @@ void HandleConnection(int fd) {
     std::string t = type ? type->as_string() : std::string();
     if (t == "config") {
       uint64_t epoch = 0;
-      int applied = 0, total = 0;
-      ApplyConfig(msg, epoch, applied, total);
-      WriteFrame(fd, BuildAck(epoch, applied, total));
+      std::vector<size_t> failed;
+      int total = 0;
+      ApplyConfig(msg, epoch, failed, total);
+      WriteFrame(fd, BuildAck(epoch, failed, total));
       LOGI("HandleConnection: applied config epoch=%llu profiles=%d/%d",
-           static_cast<unsigned long long>(epoch), applied, total);
+           static_cast<unsigned long long>(epoch), total - static_cast<int>(failed.size()), total);
     } else if (t == "resign") {
       // Re-sign one existing key's attestation leaf under its profile's keybox. The daemon sends the
       // leaf and the owning profile id; we return the patched chain (base64 DER per cert) for it to

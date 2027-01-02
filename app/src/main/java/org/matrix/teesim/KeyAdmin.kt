@@ -510,6 +510,7 @@ object KeyAdmin {
             "lib",
             JSONObject().put("hook", Control.libHook ?: JSONObject.NULL).put("api", Control.libApi),
         )
+        ConfigHealth.toJson()?.let { o.put("config", it) }
         return o
     }
 

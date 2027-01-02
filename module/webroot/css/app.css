@@ -157,7 +157,7 @@ details.card > summary, .kb-card-toggle { display: flex; align-items: center; ga
 [data-tone="ok"] .dashboard-badge .badge-bg { animation: spin 24s linear infinite; }
 .dashboard-summary-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dashboard-summary-copy strong { font: 500 17px/22px var(--font); font-variation-settings: "ROND" 100; }
-.dashboard-summary-copy span { font: var(--body-small); opacity: .85; }
+.dashboard-summary-copy span { font: var(--body-small); opacity: .85; overflow-wrap: anywhere; }
 .dashboard-overall { flex: none; padding: 6px 12px; border-radius: 16px; background: var(--solid); color: var(--on-solid); font: var(--label-small); }
 .dashboard-summary > .chevron-down { color: inherit; margin-inline-start: -8px; }
 .system-dashboard[open] > .dashboard-content { display: flex; flex-direction: column; gap: 20px; padding: 0 12px 12px; }
@@ -172,6 +172,8 @@ details.card > summary, .kb-card-toggle { display: flex; align-items: center; ga
 .dashboard-service-copy { min-width: 0; display: flex; flex-direction: column; }
 .dashboard-service-copy strong { font: var(--title-small); }
 .dashboard-service-detail { font: var(--body-small); opacity: .8; overflow-wrap: anywhere; }
+.dashboard-issue-text { font: var(--body-small); overflow-wrap: anywhere; }
+.dashboard-service-copy strong { overflow-wrap: anywhere; }
 .dashboard-service-value { flex: none; font: var(--label); }
 .dashboard-service-value.is-off { color: var(--error); }
 .dashboard-keybox-row {

@@ -1,6 +1,5 @@
 package org.matrix.teesim
 
-import java.io.File
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
@@ -28,7 +27,7 @@ object Resolver {
     private val b64 = Base64.getEncoder()
     private val epochSeq = AtomicLong(System.currentTimeMillis())
 
-    /** Build the next config push, or throw if a keybox can't be read. */
+    /** Build the next config push. */
     fun resolve(config: ConfigStore.Config, harvest: Harvester.Record): JSONObject {
         val msg = JSONObject()
         msg.put("type", "config")
@@ -152,8 +151,7 @@ object Resolver {
         val o = JSONObject()
         o.put("id", p.id)
 
-        val keyboxBytes = File(Const.DATA_DIR, p.keybox).readBytes()
-        o.put("keyboxB64", b64.encodeToString(keyboxBytes))
+        o.put("keyboxB64", b64.encodeToString(p.keyboxBytes))
 
         // Operation mode: "patch" re-signs the real hardware attestation, "generation" mints the
         // whole key in our TA. The router still forces generation for a level whose hardware is
@@ -185,7 +183,7 @@ object Resolver {
         // keybox states about the device it was provisioned for, else the harvest baseline (the
         // real captured id, else the value read from the OS at harvest). An id with neither is
         // omitted, which declines it.
-        val defaults = ProfileDefaults.of(p.keybox, harvest)
+        val defaults = ProfileDefaults.of(p, harvest)
         val ids = JSONObject()
         val ownIds = JSONObject()
         for (field in ProfileDefaults.FIELDS) {

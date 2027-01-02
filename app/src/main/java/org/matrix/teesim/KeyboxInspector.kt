@@ -62,11 +62,13 @@ object KeyboxInspector {
      * a subdirectory that [safeName] would flatten onto another. Read from disk on each call, which
      * is once per config push; the file is small and the parse is not on any hot path.
      */
-    fun provisioningAt(file: File): KeyboxDetail.Provisioning? {
-        val name = file.name
-        if (!file.isFile) return null
-        return try {
-            val root = newSafeBuilder().parse(file).documentElement
+    fun provisioningAt(file: File): KeyboxDetail.Provisioning? =
+        if (file.isFile) provisioningIn(file.name) { file.readBytes() } else null
+
+    /** The same for a keybox already read, [name] being what the log calls it. */
+    fun provisioningIn(name: String, content: () -> ByteArray): KeyboxDetail.Provisioning? =
+        try {
+            val root = newSafeBuilder().parse(ByteArrayInputStream(content())).documentElement
             val scope = firstChild(root, "Keybox") ?: root
             val nodes = scope.getElementsByTagName("Certificate")
             val certs = ArrayList<X509Certificate>(nodes.length)
@@ -78,7 +80,6 @@ object KeyboxInspector {
             SystemLogger.warning("KeyboxInspector: could not read provisioning info from $name", e)
             null
         }
-    }
 
     /**
      * What the keybox named [rawName] states, as the WebUI's profile editor needs it: the default

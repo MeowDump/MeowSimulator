@@ -68,6 +68,13 @@ object Control {
     var libApi: Int = 0
         private set
 
+    /** The profiles of one push the lib could not build, by their place in it. */
+    class Refused(val epoch: Long, val indexes: Set<Int>)
+
+    @Volatile
+    var refused: Refused? = null
+        private set
+
     fun start() {
         if (running) return
         running = true
@@ -242,6 +249,12 @@ object Control {
                     "Control: ack epoch=${msg.optLong("epoch")} ok=${msg.optBoolean("ok")} " +
                         "applied=${msg.optInt("profilesApplied")} failed=${msg.optInt("profilesFailed")}"
                 )
+                val failed = msg.optJSONArray("failed") ?: JSONArray()
+                refused =
+                    Refused(
+                        msg.optLong("epoch"),
+                        (0 until failed.length()).mapTo(HashSet()) { failed.optInt(it, -1) },
+                    )
                 // The ack means the lib has committed the new profile set — the point at which
                 // pre-existing keys can be re-attested against it. Coalesce bursts of pushes into
                 // one run and never run it on this reader thread (resign responses arrive here).
